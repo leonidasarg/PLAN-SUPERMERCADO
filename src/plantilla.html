@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="es-AR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow, noarchive, nosnippet">
+<meta name="googlebot" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#1d2733">
+<title>Calculadora de pedidos</title>
+<style>
+/*ESTILOS*/
+</style>
+</head>
+<body>
+<header class="barra">
+  <div class="marca">
+    <strong>Calculadora de pedidos</strong>
+    <span id="mes-actual" class="mes"></span>
+  </div>
+  <nav class="pestanas" role="tablist">
+    <button role="tab" data-tab="pedido" aria-selected="true">Pedido</button>
+    <button role="tab" data-tab="historial">Historial</button>
+    <button role="tab" data-tab="actualizacion">Actualización</button>
+    <button role="tab" data-tab="parametros">Parámetros</button>
+  </nav>
+</header>
+
+<main>
+  <section id="tab-pedido" class="tab" data-tab-panel="pedido">
+    <div class="pedido-layout">
+      <div class="pedido-principal">
+        <div class="buscador">
+          <label for="buscar" class="sr">Buscar producto</label>
+          <input id="buscar" type="search" autocomplete="off" enterkeyhint="search"
+                 placeholder="Código, nombre o EAN" aria-describedby="buscar-ayuda">
+          <p id="buscar-ayuda" class="ayuda">Escribí el código y tocá Enter para elegir el primero.</p>
+          <ul id="resultados" class="resultados" role="listbox" hidden></ul>
+        </div>
+        <div id="lineas"></div>
+      </div>
+      <aside id="resumen" class="resumen" aria-live="polite"></aside>
+    </div>
+  </section>
+
+  <section id="tab-historial" class="tab" data-tab-panel="historial" hidden></section>
+  <section id="tab-actualizacion" class="tab" data-tab-panel="actualizacion" hidden></section>
+  <section id="tab-parametros" class="tab" data-tab-panel="parametros" hidden></section>
+</main>
+
+<dialog id="elegir" class="hoja" aria-labelledby="elegir-titulo"></dialog>
+<div id="aviso" class="toast" role="status" hidden></div>
+
+<script>
+/*XLSX*/
+</script>
+<script>
+"use strict";
+/*CALCULO*/
+/*IMPORTADOR*/
+const FABRICA = /*DATOS*/;
+/*APP*/
+</script>
+</body>
+</html>

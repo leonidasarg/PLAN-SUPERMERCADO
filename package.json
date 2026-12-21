@@ -1,0 +1,12 @@
+{
+  "name": "calculadora-pedidos",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "test": "node --test referencia/calculo.test.mjs test/*.test.mjs"
+  },
+  "devDependencies": {
+    "xlsx": "^0.18.5"
+  }
+}
