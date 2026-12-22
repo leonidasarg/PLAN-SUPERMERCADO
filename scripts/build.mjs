@@ -4,12 +4,14 @@
 //  - dist/calculadora-pedidos.html: todo adentro (librería de Excel, cálculo,
 //    importador y los datos del mes). Anda sin internet. Solo se arma si están
 //    datos/ y fuentes/ (no están en el repo: son datos comerciales).
-//  - dist/vercel/index.html: para publicar en Vercel. NO trae precios, acciones
-//    ni condiciones comerciales: se cargan desde la pantalla Actualización y
-//    Parámetros y quedan guardados en el navegador. La librería de Excel se baja
-//    de jsDelivr con integridad verificada (SRI).
+//  - dist/vercel/index.html: para publicar en Vercel. Los datos del mes NO salen
+//    del repo (es público): vienen de la variable de entorno CALCPED_DATOS
+//    (cifrada en Vercel; se genera con scripts/empaquetar-datos.mjs). Sin esa
+//    variable la página sale vacía y se cargan desde Actualización y Parámetros.
+//    La librería de Excel se baja de jsDelivr con integridad verificada (SRI).
 import { readFileSync, writeFileSync, mkdirSync, readdirSync, existsSync } from "node:fs";
 import { createHash } from "node:crypto";
+import { gunzipSync } from "node:zlib";
 import * as XLSX from "../node_modules/xlsx/xlsx.mjs";
 import { leerLibro, importarLista } from "../src/importador.mjs";
 
@@ -50,6 +52,16 @@ function datosDelMes() {
   return { datos: { id: `${mes}|${vigenciaLista}`, mes, vigenciaLista, importado: null, productos, acciones }, parametros };
 }
 
+/** Datos del mes desde CALCPED_DATOS (JSON comprimido con gzip, en base64). */
+function datosDeEntorno() {
+  const v = process.env.CALCPED_DATOS;
+  if (!v) return null;
+  const json = gunzipSync(Buffer.from(v, "base64")).toString("utf8"); // gzip verifica CRC: si está dañado, falla
+  const d = JSON.parse(json);
+  console.log(`CALCPED_DATOS: ${d.productos.length} productos, ${d.acciones.length} acciones, mes ${d.mes}, sha256 ${createHash("sha256").update(json).digest("hex")}`);
+  return { datos: { id: `${d.mes}|${d.vigenciaLista}`, mes: d.mes, vigenciaLista: d.vigenciaLista, importado: null, productos: d.productos, acciones: d.acciones }, parametros: d.parametros };
+}
+
 function armar({ web, fabrica }) {
   const partes = {
     "/*ESTILOS*/": leer("src/estilos.css"),
@@ -81,4 +93,4 @@ const escribir = (ruta, contenido) => {
 
 if (existe("datos/productos.json") && existe("fuentes/")) escribir("dist/calculadora-pedidos.html", armar({ web: false, fabrica: datosDelMes() }));
 else console.log("Sin datos/ y fuentes/: no se arma la versión local con datos.");
-escribir("dist/vercel/index.html", armar({ web: true, fabrica: SIN_DATOS }));
+escribir("dist/vercel/index.html", armar({ web: true, fabrica: datosDeEntorno() ?? SIN_DATOS }));
