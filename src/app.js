@@ -233,6 +233,16 @@ function opcionesDe(p) {
   return [null, ...(IDX.accionesPorEan.get(p.ean) ?? [])];
 }
 
+/** Descuento de una línea separado en lista (6%), objetivos (4%) y acción (lo que reconoce la embotelladora). */
+function desgloseDto(res, P) {
+  const lista = P.descuentoLista ?? 0;
+  const obj = P.llegaAObjetivos ? P.extraObjetivos ?? 0 : 0;
+  const acc = res.descuentoTotal - lista - obj;
+  return { lista, obj, accion: Math.abs(acc) < 1e-9 ? 0 : acc, total: res.descuentoTotal };
+}
+const filaDto = (d) => [d.lista, d.obj, d.accion, d.total].map((x) => `<td class="n">${pct(x)}</td>`).join("");
+const celdasDto = (d) => `<span class="d-grupo"><b class="d-lista">${pct(d.lista)}</b><b class="d-obj">${pct(d.obj)}</b><b class="d-acc">${pct(d.accion)}</b><b class="d-tot">${pct(d.total)}</b></span>`;
+
 function etiquetaAccion(a) {
   if (!a) return "Sin acción";
   return `${a.periodo} · ${a.dinamica}`;
@@ -393,7 +403,7 @@ function renderLineas() {
   }
   cont.innerHTML = `
     <div class="lineas-cab" aria-hidden="true">
-      <span>Código</span><span>Producto / acción</span><span>Bultos</span><span>Precio final x bulto</span><span>Dto.</span><span>A pagar</span><span></span>
+      <span>Código</span><span>Producto / acción</span><span>Bultos</span><span>Precio final x bulto</span><span>Dto. ${pct(S.parametros.descuentoLista ?? 0)}</span><span>Dto. ${pct(S.parametros.extraObjetivos ?? 0)}</span><span>Dto. acción</span><span>Dto. total</span><span>A pagar</span><span></span>
     </div>
     <ol class="lineas">${r.detalle.map(renderLinea).join("")}</ol>`;
 }
@@ -424,7 +434,7 @@ function renderLinea(d) {
     ${
       res.ok
         ? `<span class="l-num l-precio" data-k="Precio final por bulto">${$(res.precioPack)}</span>
-           <span class="l-num" data-k="Dto. total">${pct(res.descuentoTotal)}</span>
+           <span class="l-num l-dto" data-k="Descuentos">${celdasDto(desgloseDto(res, S.parametros))}</span>
            <span class="l-num l-total" data-k="A pagar">${$(res.aPagar)}</span>`
         : `<span class="l-motivo"><em class="sin-costo">${esc(res.motivo)}</em> · no entra en el total</span>`
     }
@@ -600,12 +610,12 @@ function renderHistorial() {
             </div>
             ${
               r
-                ? `<table class="tabla"><thead><tr><th>Código</th><th>Producto</th><th>Acción</th><th class="n">Bultos</th><th class="n">Precio final x bulto</th><th class="n">A pagar</th></tr></thead><tbody>${r.detalle
+                ? `<table class="tabla"><thead><tr><th>Código</th><th>Producto</th><th>Acción</th><th class="n">Bultos</th><th class="n">Dto. ${pct(h.parametros.descuentoLista ?? 0)}</th><th class="n">Dto. ${pct(h.parametros.extraObjetivos ?? 0)}</th><th class="n">Dto. acción</th><th class="n">Dto. total</th><th class="n">Precio final x bulto</th><th class="n">A pagar</th></tr></thead><tbody>${r.detalle
                     .map(
                       (d) => `<tr><td>${d.producto.codigo ?? "—"}</td><td>${esc(d.producto.descripcion)}</td><td>${esc(etiquetaAccion(d.accion))}</td><td class="n">${num(d.packs)}</td>
-                  ${d.resultado.ok ? `<td class="n">${$(d.resultado.precioPack)}</td><td class="n">${$(d.resultado.aPagar)}</td>` : `<td colspan="2"><em class="sin-costo">${esc(d.resultado.motivo)}</em></td>`}</tr>`
+                  ${d.resultado.ok ? `${filaDto(desgloseDto(d.resultado, h.parametros))}<td class="n">${$(d.resultado.precioPack)}</td><td class="n">${$(d.resultado.aPagar)}</td>` : `<td colspan="6"><em class="sin-costo">${esc(d.resultado.motivo)}</em></td>`}</tr>`
                     )
-                    .join("")}</tbody><tfoot><tr><td colspan="3">Total · ${h.parametros.llegaAObjetivos ? "llegando" : "sin llegar"} a objetivos</td><td class="n">${num(r.totales.packs)}</td><td></td><td class="n">${$(r.totales.aPagar)}</td></tr></tfoot></table>`
+                    .join("")}</tbody><tfoot><tr><td colspan="3">Total · ${h.parametros.llegaAObjetivos ? "llegando" : "sin llegar"} a objetivos</td><td class="n">${num(r.totales.packs)}</td><td colspan="5"></td><td class="n">${$(r.totales.aPagar)}</td></tr></tfoot></table>`
                 : ""
             }
           </li>`;
@@ -680,6 +690,25 @@ function exportarExcel(snap) {
   ws["!cols"] = [{ wch: 8 }, { wch: 15 }, { wch: 44 }, ...periodos.map(() => ({ wch: 10 })), { wch: 11 }, { wch: 14 }, { wch: 40 }];
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, "Pedido");
+  // Hoja con cada línea y sus descuentos separados.
+  const P = snap.parametros;
+  const det = [["Código", "EAN", "Producto", "Acción", "Bultos", "Precio lista x bulto", `Dto. ${pct(P.descuentoLista ?? 0)}`, `Dto. ${pct(P.extraObjetivos ?? 0)} objetivos`, "Dto. acción", "Dto. total", "Precio final x bulto", "A pagar", "Observaciones"]];
+  for (const d of r.detalle) {
+    const ok = d.resultado.ok;
+    const dd = ok ? desgloseDto(d.resultado, P) : null;
+    const r4 = (x) => Math.round(x * 10000) / 10000;
+    const r2 = (x) => Math.round(x * 100) / 100;
+    det.push([d.producto.codigo ?? "", String(d.producto.ean), d.producto.descripcion ?? "", etiquetaAccion(d.accion), d.packs, d.producto.listaPorPack == null ? "" : r2(d.producto.listaPorPack), ...(ok ? [r4(dd.lista), r4(dd.obj), r4(dd.accion), r4(dd.total), r2(d.resultado.precioPack), r2(d.resultado.aPagar), ""] : ["", "", "", "", "", "", `${d.resultado.motivo}: no incluido en el total`])]);
+  }
+  const wd = XLSX.utils.aoa_to_sheet(det);
+  for (let i = 1; i < det.length; i++) {
+    const e = wd[XLSX.utils.encode_cell({ r: i, c: 1 })];
+    if (e) e.t = "s";
+    for (const c of [5, 10, 11]) { const x = wd[XLSX.utils.encode_cell({ r: i, c })]; if (x && typeof x.v === "number") x.z = '"$" #,##0'; }
+    for (const c of [6, 7, 8, 9]) { const x = wd[XLSX.utils.encode_cell({ r: i, c })]; if (x && typeof x.v === "number") x.z = "0.0%"; }
+  }
+  wd["!cols"] = [{ wch: 8 }, { wch: 15 }, { wch: 40 }, { wch: 28 }, { wch: 8 }, { wch: 13 }, { wch: 9 }, { wch: 13 }, { wch: 11 }, { wch: 10 }, { wch: 13 }, { wch: 13 }, { wch: 30 }];
+  XLSX.utils.book_append_sheet(wb, wd, "Detalle");
   const fecha = new Date().toISOString().slice(0, 10);
   XLSX.writeFile(wb, `pedido-${snap.mes}-${fecha}.xlsx`);
 }
@@ -709,11 +738,11 @@ function exportarPDF(snap) {
       <div class="imp-total"><span>Total a pagar</span><strong>${$(t.aPagar)}</strong><small>${num(t.packs)} bultos</small></div>
     </header>
     <table class="imp-tabla">
-      <thead><tr><th>Código</th><th>Producto</th><th>Acción</th><th class="n">Bultos</th><th class="n">Precio final por bulto</th><th class="n">Dto.</th><th class="n">A pagar</th></tr></thead>
+      <thead><tr><th>Código</th><th>Producto</th><th>Acción</th><th class="n">Bultos</th><th class="n">Dto. ${pct(P.descuentoLista ?? 0)}</th><th class="n">Dto. ${pct(P.extraObjetivos ?? 0)}</th><th class="n">Dto. acción</th><th class="n">Dto. total</th><th class="n">Precio final por bulto</th><th class="n">A pagar</th></tr></thead>
       <tbody>${r.detalle
         .map(
           (d) => `<tr${d.resultado.ok ? "" : ' class="imp-sin"'}><td>${d.producto.codigo ?? "—"}</td><td>${esc(d.producto.descripcion ?? d.producto.ean)}</td><td>${esc(etiquetaAccion(d.accion))}</td><td class="n">${num(d.packs)}</td>
-          ${d.resultado.ok ? `<td class="n">${$(d.resultado.precioPack)}</td><td class="n">${pct(d.resultado.descuentoTotal)}</td><td class="n">${$(d.resultado.aPagar)}</td>` : `<td colspan="3" class="n">${esc(d.resultado.motivo)}: no entra en el total</td>`}</tr>`
+          ${d.resultado.ok ? `${filaDto(desgloseDto(d.resultado, P))}<td class="n">${$(d.resultado.precioPack)}</td><td class="n">${$(d.resultado.aPagar)}</td>` : `<td colspan="6" class="n">${esc(d.resultado.motivo)}: no entra en el total</td>`}</tr>`
         )
         .join("")}</tbody>
     </table>

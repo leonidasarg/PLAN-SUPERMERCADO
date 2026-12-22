@@ -87,6 +87,10 @@ test("pedido de prueba cargado desde el celular: total, packs y línea sin calcu
   const coca = limpio(await page.locator(".linea").first().innerText());
   for (const t of [String(productos.get(casos.lineas[0].ean).codigo), $(e.precioPack), pct(e.descuentoTotal), $(e.aPagar)]) assert.ok(coca.includes(t), `falta ${t} en: ${coca}`);
   assert.ok(!coca.includes($(e.costoUnidad)), "no debe mostrar el costo por unidad");
+  // Descuentos separados: lista, objetivos y acción (lo que reconoce la embotelladora).
+  const dAccion = e.descuentoTotal - base.descuentoLista - base.extraObjetivos;
+  const dto = await page.locator(".linea").first().locator(".l-dto b").allTextContents();
+  assert.deepEqual(dto, [pct(base.descuentoLista), pct(base.extraObjetivos), pct(dAccion), pct(e.descuentoTotal)]);
   assert.ok(!(await page.locator("body").innerText()).includes("Costo u"));
 });
 
@@ -139,6 +143,16 @@ test("exportar a Excel", async () => {
   const sinCosto = casos.pedido.lineas.filter((l) => productos.get(l.ean).listaPorPack == null).reduce((s, l) => s + l.packs, 0);
   assert.equal(total[cab.indexOf("Total bultos")], casos.pedido.totales.packs + sinCosto); // calculados + sin costo
   assert.equal(Math.round(total[cab.indexOf("A pagar")]), Math.round(casos.pedido.totales.aPagar));
+  // Hoja Detalle: una fila por línea con los descuentos separados.
+  const det = XLSX.utils.sheet_to_json(XLSX.read(readFileSync(await descarga.path())).Sheets.Detalle, { header: 1, defval: "" });
+  const dc = det[0];
+  const e = casos.lineas[0].esperado;
+  const l1 = det.find((f) => f[1] === casos.lineas[0].ean && f[3].startsWith("FDS1"));
+  assert.equal(det.length - 1, casos.pedido.lineas.length);
+  assert.equal(l1[dc.indexOf(`Dto. ${pct(base.descuentoLista)}`)], base.descuentoLista);
+  assert.equal(l1[dc.indexOf(`Dto. ${pct(base.extraObjetivos)} objetivos`)], base.extraObjetivos);
+  assert.ok(Math.abs(l1[dc.indexOf("Dto. acción")] - (e.descuentoTotal - base.descuentoLista - base.extraObjetivos)) < 1e-4);
+  assert.equal(Math.round(l1[dc.indexOf("Precio final x bulto")]), Math.round(e.precioPack));
 });
 
 test("exportar a PDF: reporte con precio final por bulto, sin costo por unidad", async () => {
@@ -172,6 +186,10 @@ test("guardar en historial y empezar uno nuevo", async () => {
   const item = limpio(await page.locator(".hist-item").first().innerText());
   assert.ok(item.includes("Pedido de prueba") && item.includes(TOTAL), item);
   assert.match(await page.locator(".hist-mes h2").first().innerText(), /noviembre 2026/i);
+  // El pedido guardado conserva los descuentos de cada línea.
+  await page.locator(".hist-item").first().locator("[data-hb=ver]").click();
+  const tabla = limpio(await page.locator(".hist-item").first().locator("table").textContent());
+  for (const t of [`Dto. ${pct(base.descuentoLista)}`, `Dto. ${pct(base.extraObjetivos)}`, "Dto. acción", "Dto. total", pct(casos.lineas[0].esperado.descuentoTotal - base.descuentoLista - base.extraObjetivos)]) assert.ok(tabla.includes(t), `falta ${t}`);
 });
 
 test("actualización mensual: subir los dos Excel, revisar y confirmar", async () => {
