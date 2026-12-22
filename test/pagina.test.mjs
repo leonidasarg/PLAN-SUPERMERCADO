@@ -168,3 +168,61 @@ test("actualización mensual: subir los dos Excel, revisar y confirmar", async (
 });
 
 test("sin errores de JavaScript", () => assert.deepEqual(errores, []));
+
+test("versión para Vercel: sin datos adentro; primer uso con parámetros e importación da el mismo total", async () => {
+  const html = readFileSync(ruta("dist/vercel/index.html"), "utf8");
+  // No trae precios ni condiciones comerciales.
+  for (const p of casos.pedido.lineas) assert.ok(!html.includes(p.ean), `la versión web incluye el EAN ${p.ean}`);
+  assert.ok(!html.includes('"Gaseosas":0.8') && !html.includes('"descuentoLista":0.06'));
+
+  const ctx = await browser.newContext({ ...devices["iPhone 13"], acceptDownloads: true });
+  // Sin internet en las pruebas: se sirve el mismo archivo del paquete npm; la integridad (SRI) se verifica igual.
+  await ctx.route("https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.mini.min.js", (r) =>
+    r.fulfill({ body: readFileSync(ruta("node_modules/xlsx/dist/xlsx.mini.min.js")), contentType: "application/javascript", headers: { "access-control-allow-origin": "*" } })
+  );
+  const p = await ctx.newPage();
+  const errs = [];
+  p.on("pageerror", (e) => errs.push(e.message));
+  p.on("dialog", (d) => d.accept());
+  await p.goto("file://" + ruta("dist/vercel/index.html"));
+  assert.equal(await p.evaluate(() => typeof XLSX.writeFile), "function");
+  assert.match(await p.locator(".inicio").innerText(), /Para empezar/);
+  assert.ok(await p.locator("#buscar").isDisabled());
+
+  // Parámetros
+  await p.click(".inicio [data-ir=parametros]");
+  const fijar = async (k, v) => p.locator(`[data-p="${k}"]`).fill(String(v * 100)).then(() => p.locator(`[data-p="${k}"]`).dispatchEvent("change"));
+  await fijar("descuentoLista", base.descuentoLista);
+  await fijar("extraObjetivos", base.extraObjetivos);
+  for (const [c, v] of Object.entries(base.reconocimiento)) if (v != null) await fijar(`rec:${c}`, v);
+
+  // Importación + categoría de cada marca nueva
+  await p.click("[data-tab=actualizacion]");
+  await p.setInputFiles("#f-lista", ruta("fuentes/LDP_REGIONALES_NOA_301126.xlsx"));
+  await p.setInputFiles("#f-acciones", ruta("fuentes/EAN_ACCIONES_NOA_11-2026.xlsx"));
+  await p.click("[data-u=leer]");
+  assert.match(await p.locator(".revision").innerText(), /marcas nuevas sin categoría/);
+  for (const [marca, cat] of Object.entries(base.categoriaPorMarca)) {
+    const sel = p.locator(`select[data-marca="${marca}"]`);
+    if (await sel.count()) await sel.selectOption(cat);
+  }
+  await p.click("[data-u=confirmar]");
+  const est = await p.evaluate(() => window.calculadora.estado);
+  assert.deepEqual(est.datos.productos, json("datos/productos.json"));
+  assert.deepEqual(est.datos.acciones, json("datos/acciones.json"));
+  assert.deepEqual(est.parametros.categoriaPorMarca, base.categoriaPorMarca);
+
+  // Pedido de prueba
+  await p.evaluate((ls) => {
+    const S = window.calculadora.estado;
+    S.pedido.lineas = ls.map((l, i) => ({ id: "t" + i, ...l }));
+    localStorage.setItem("calcped.v1.pedido", JSON.stringify(S.pedido));
+  }, casos.pedido.lineas);
+  await p.reload();
+  assert.equal(limpio(await p.locator("#total-a-pagar").innerText()), TOTAL);
+  await p.click("[data-r=desglose]");
+  const [d] = await Promise.all([p.waitForEvent("download"), p.click("[data-r=exportar]")]);
+  assert.match(d.suggestedFilename(), /^pedido-2026-11-.*\.xlsx$/);
+  assert.deepEqual(errs, []);
+  await ctx.close();
+});

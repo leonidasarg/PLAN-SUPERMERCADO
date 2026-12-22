@@ -233,3 +233,8 @@ summary { cursor: pointer; font-weight: 600; padding: 0.3rem 0; }
 /* Toast */
 .toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(1rem + env(safe-area-inset-bottom)); background: var(--tinta); color: #fff; padding: 0.6rem 1rem; border-radius: 10px; z-index: 50; font-size: 0.9rem; box-shadow: var(--sombra); max-width: calc(100vw - 2rem); }
 @media (max-width: 959px) { .toast { bottom: auto; top: calc(6.2rem + env(safe-area-inset-top)); } }
+
+/* Primer uso */
+.enlace { background: none; border: 0; padding: 0; color: #1b4f8a; text-decoration: underline; font-weight: 700; font-size: inherit; }
+.inicio ol { margin: 0.5rem 0 0; padding-left: 1.2rem; display: grid; gap: 0.5rem; }
+.buscador input:disabled { background: #eceef1; }

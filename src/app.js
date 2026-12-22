@@ -114,6 +114,10 @@ document.querySelector(".pestanas").addEventListener("click", (e) => {
   const b = e.target.closest("[data-tab]");
   if (b) irA(b.dataset.tab);
 });
+document.addEventListener("click", (e) => {
+  const b = e.target.closest("[data-ir]");
+  if (b) irA(b.dataset.ir);
+});
 function irA(tab) {
   S.tab = tab;
   for (const b of document.querySelectorAll(".pestanas [data-tab]")) b.setAttribute("aria-selected", String(b.dataset.tab === tab));
@@ -122,8 +126,18 @@ function irA(tab) {
   window.scrollTo({ top: 0 });
 }
 
+const hayDatos = () => S.datos.productos.length > 0;
+/** Parámetros base sin cargar (la versión web viene sin condiciones comerciales). */
+function faltanParametros() {
+  const f = [];
+  if (S.parametros.descuentoLista == null) f.push("descuento de lista");
+  if (S.parametros.extraObjetivos == null) f.push("extra por objetivos");
+  return f;
+}
+
 function render() {
-  document.getElementById("mes-actual").textContent = `Acciones ${nombreMes(S.datos.mes)} · Lista ${fechaLarga(S.datos.vigenciaLista)}`;
+  document.getElementById("mes-actual").textContent = hayDatos() ? `Acciones ${nombreMes(S.datos.mes)} · Lista ${fechaLarga(S.datos.vigenciaLista)}` : "Sin datos cargados";
+  inpBuscar.disabled = !hayDatos();
   if (S.tab === "pedido") {
     renderLineas();
     renderResumen();
@@ -358,6 +372,18 @@ dlg.addEventListener("submit", (e) => {
 function renderLineas() {
   const cont = document.getElementById("lineas");
   const r = calcular();
+  if (!hayDatos()) {
+    const faltan = faltanParametros();
+    cont.innerHTML = `<div class="tarjeta inicio">
+      <h2>Para empezar</h2>
+      <p>La página no trae precios: se cargan una vez en este dispositivo y quedan guardados en el navegador.</p>
+      <ol>
+        <li><button type="button" class="enlace" data-ir="parametros">Parámetros</button>: cargá el descuento de lista, el extra por objetivos y el % que reconoce la embotelladora.${faltan.length ? ` <strong>Falta: ${esc(faltan.join(" y "))}.</strong>` : " ✓"}</li>
+        <li><button type="button" class="enlace" data-ir="actualizacion">Actualización</button>: subí la lista de precios y las acciones del mes (los dos Excel) y asigná la categoría de cada marca.</li>
+      </ol>
+    </div>`;
+    return;
+  }
   if (!r.detalle.length) {
     cont.innerHTML = `<div class="vacio-grande">
       <p><strong>El pedido está vacío.</strong></p>
@@ -441,7 +467,9 @@ function renderResumen() {
   const llega = S.parametros.llegaAObjetivos;
   const el = document.getElementById("resumen");
   el.classList.toggle("abierto", S.verDesglose);
+  const faltan = faltanParametros();
   el.innerHTML = `
+    ${faltan.length ? `<p class="alerta">Faltan parámetros: ${esc(faltan.join(" y "))}. Cargalos en <button type="button" class="enlace" data-ir="parametros">Parámetros</button>.</p>` : ""}
     <div class="total-fila">
       <div>
         <p class="total-etq">Total a pagar</p>
@@ -662,9 +690,9 @@ function renderActualizacion() {
     <h1>Actualización mensual</h1>
     <div class="tarjeta">
       <h2>Datos en uso</h2>
-      <p>Acciones de <strong>${esc(nombreMes(d.mes))}</strong> · lista vigente <strong>${fechaLarga(d.vigenciaLista)}</strong>
+      ${!hayDatos() ? "<p>Todavía no hay datos cargados en este dispositivo.</p>" : `<p>Acciones de <strong>${esc(nombreMes(d.mes))}</strong> · lista vigente <strong>${fechaLarga(d.vigenciaLista)}</strong>
       · ${d.productos.length} productos (${d.productos.filter((p) => p.listaPorPack == null).length} sin costo en lista) · ${d.acciones.length} acciones
-      ${d.importado ? ` · importados el ${new Date(d.importado).toLocaleString("es-AR", { dateStyle: "short", timeStyle: "short" })}` : " · datos incluidos en la página"}</p>
+      ${d.importado ? ` · importados el ${new Date(d.importado).toLocaleString("es-AR", { dateStyle: "short", timeStyle: "short" })}` : " · datos incluidos en la página"}</p>`}
     </div>
     <div class="tarjeta">
       <h2>1. Subí los dos Excel</h2>
@@ -678,11 +706,11 @@ function renderActualizacion() {
       ${imp?.error ? `<p class="alerta">${esc(imp.error)}</p>` : ""}
     </div>
     ${imp?.resultado ? renderRevision(imp) : ""}
-    <div class="tarjeta">
+    ${FABRICA.datos.productos.length ? `<div class="tarjeta">
       <h2>Volver a los datos incluidos</h2>
       <p class="ayuda">Restaura los precios y acciones con los que vino la página (${esc(nombreMes(FABRICA.datos.mes))}).</p>
       <button type="button" class="secundario" data-u="fabrica">Restaurar datos incluidos</button>
-    </div>`;
+    </div>` : ""}`;
 }
 
 function renderRevision(imp) {
