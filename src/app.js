@@ -101,6 +101,40 @@ if (FABRICA.datos.productos.length && FABRICA.datos.id !== S.datos.id && FABRICA
   avisoMesNuevo = `Se cargaron los precios y acciones de ${nombreMes(FABRICA.datos.mes)}.`;
 }
 
+// Pedidos que vienen con la página (por ejemplo, facturas ya cargadas): se suman una sola vez al historial.
+// Si después se borran, no vuelven.
+{
+  const vistos = new Set(cargar("historialIncluido", []));
+  const nuevos = (FABRICA.historial ?? []).filter((h) => !vistos.has(h.id) && !S.historial.some((x) => x.id === h.id));
+  if (nuevos.length && S.datos.id === FABRICA.datos.id) {
+    const snaps = nuevos.map((h) => ({
+      id: h.id,
+      nota: h.nota ?? "",
+      cliente: h.cliente ?? "",
+      fecha: h.fecha ?? null,
+      mes: S.datos.mes,
+      datosId: S.datos.id,
+      vigenciaLista: S.datos.vigenciaLista,
+      creado: h.fecha ?? new Date().toISOString(),
+      guardado: h.fecha ?? new Date().toISOString(),
+      parametros: copia(S.parametros),
+      lineas: h.lineas.map((l, i) => {
+        const base = IDX.principal.get(l.ean) ?? IDX.porEan.get(l.ean) ?? null;
+        const prod = l.producto ? { ...(base ?? {}), ...l.producto } : base;
+        const accion = l.accionId ? IDX.accionPorId.get(l.accionId) ?? null : null;
+        const ent = armarEntrada(l, { producto: prod ? productoEfectivo(prod) : { ean: l.ean, listaPorPack: null }, accion });
+        return { id: `${h.id}-${i}`, ean: l.ean, accionId: l.accionId ?? null, packs: l.packs, producto: copia(ent.producto), accion: ent.accion ? copia(ent.accion) : null };
+      }),
+    }));
+    snaps.sort((a, b) => String(b.fecha).localeCompare(String(a.fecha)));
+    S.historial.unshift(...snaps);
+    guardar("historial", S.historial);
+    for (const h of nuevos) vistos.add(h.id);
+    guardar("historialIncluido", [...vistos]);
+    avisoMesNuevo = `${avisoMesNuevo ? avisoMesNuevo + " " : ""}Se sumaron ${snaps.length} pedidos al historial.`;
+  }
+}
+
 /** El producto con la categoría que dicen los parámetros (se puede cambiar por marca). */
 function productoEfectivo(p) {
   return { ...p, categoria: S.parametros.categoriaPorMarca[p.marca] ?? null };

@@ -53,7 +53,8 @@ function datosDelMes() {
   // La vigencia de la lista sale de la celda B3 del Excel de fuentes/.
   const archivoLista = readdirSync(new URL("fuentes/", raiz)).find((f) => /^LDP.*\.xlsx$/i.test(f));
   const vigenciaLista = VIGENCIA ?? importarLista(leerLibro(XLSX, readFileSync(new URL(`fuentes/${archivoLista}`, raiz)), "ARCA")).vigencia;
-  return { datos: { id: `${mes}|${vigenciaLista}`, mes, vigenciaLista, importado: null, productos, acciones }, parametros };
+  const historial = existe(`${DIR}/historial.json`) ? json(`${DIR}/historial.json`) : [];
+  return { datos: { id: `${mes}|${vigenciaLista}`, mes, vigenciaLista, importado: null, productos, acciones }, parametros, historial };
 }
 
 /** Datos del mes desde CALCPED_DATOS (JSON comprimido con gzip, en base64). */
@@ -62,8 +63,8 @@ function datosDeEntorno() {
   if (!v) return null;
   const json = gunzipSync(Buffer.from(v, "base64")).toString("utf8"); // gzip verifica CRC: si está dañado, falla
   const d = JSON.parse(json);
-  console.log(`CALCPED_DATOS: ${d.productos.length} productos, ${d.acciones.length} acciones, mes ${d.mes}, sha256 ${createHash("sha256").update(json).digest("hex")}`);
-  return { datos: { id: `${d.mes}|${d.vigenciaLista}`, mes: d.mes, vigenciaLista: d.vigenciaLista, importado: null, productos: d.productos, acciones: d.acciones }, parametros: d.parametros };
+  console.log(`CALCPED_DATOS: ${d.productos.length} productos, ${d.acciones.length} acciones, ${(d.historial ?? []).length} pedidos de historial, mes ${d.mes}, sha256 ${createHash("sha256").update(json).digest("hex")}`);
+  return { datos: { id: `${d.mes}|${d.vigenciaLista}`, mes: d.mes, vigenciaLista: d.vigenciaLista, importado: null, productos: d.productos, acciones: d.acciones }, parametros: d.parametros, historial: d.historial ?? [] };
 }
 
 function armar({ web, fabrica }) {
