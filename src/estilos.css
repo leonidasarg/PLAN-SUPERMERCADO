@@ -279,9 +279,9 @@ summary { cursor: pointer; font-weight: 600; padding: 0.3rem 0; }
   .imp-tabla tbody tr:nth-child(even) td { background: #f8f9fb; }
   .imp-tabla .n { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
   .imp-tabla .cod { color: #5b6676; font-variant-numeric: tabular-nums; }
-  .imp-tabla .acc { color: #3b4655; font-size: 8pt; min-width: 6.5em; }
+  .imp-tabla .acc { color: #3b4655; font-size: 8pt; min-width: 10em; }
   .imp-tabla .fuerte { font-weight: 700; }
-  .imp-tabla td:nth-child(2) { min-width: 15em; }
+  .imp-tabla td:nth-child(2) { min-width: 13em; }
   .imp-tabla tr { break-inside: avoid; }
   .imp-tabla thead { display: table-header-group; }
   .imp-sin td { color: #8a5a00; font-style: italic; }
