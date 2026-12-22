@@ -92,6 +92,15 @@ function indexar() {
 }
 indexar();
 
+// Si la página trae precios y acciones de un mes más nuevo que los guardados en este navegador,
+// se pasa a esos. El pedido en curso queda en el historial con los precios viejos.
+let avisoMesNuevo = null;
+if (FABRICA.datos.productos.length && FABRICA.datos.id !== S.datos.id && FABRICA.datos.mes > (S.datos.mes ?? "")) {
+  for (const [marca, cat] of Object.entries(FABRICA.parametros.categoriaPorMarca ?? {})) if (!(marca in S.parametros.categoriaPorMarca)) S.parametros.categoriaPorMarca[marca] = cat;
+  reemplazarDatos(copia(FABRICA.datos));
+  avisoMesNuevo = `Se cargaron los precios y acciones de ${nombreMes(FABRICA.datos.mes)}.`;
+}
+
 /** El producto con la categoría que dicen los parámetros (se puede cambiar por marca). */
 function productoEfectivo(p) {
   return { ...p, categoria: S.parametros.categoriaPorMarca[p.marca] ?? null };
@@ -102,11 +111,20 @@ function armarEntrada(linea, datos = null) {
   const prod = datos ? datos.producto : IDX.principal.get(linea.ean) ?? IDX.porEan.get(linea.ean);
   let accion = datos ? datos.accion : linea.accionId ? IDX.accionPorId.get(linea.accionId) ?? null : null;
   if (accion && prod && accion.ean !== prod.ean) accion = { ...accion, ean: prod.ean };
-  return { producto: prod ? (datos ? prod : productoEfectivo(prod)) : { ean: linea.ean, listaPorPack: null }, accion, packs: linea.packs };
+  let producto = prod ? (datos ? prod : productoEfectivo(prod)) : { ean: linea.ean, listaPorPack: null };
+  // La acción trae su propio % reconocido (calculadora de la embotelladora): se usa ese en vez del de la categoría.
+  if (accion?.reconocimiento != null && producto.categoria && !String(producto.categoria).includes("@"))
+    producto = { ...producto, categoria: `${producto.categoria}@${accion.reconocimiento}` };
+  return { producto, accion, packs: linea.packs };
+}
+
+/** Parámetros para el cálculo: una categoría "Stills@0.8" reconoce el % que trae la acción (0,8). */
+function paraCalculo(P) {
+  return { ...P, reconocimiento: new Proxy(P.reconocimiento, { get: (t, k) => (typeof k === "string" && k.includes("@") ? Number(k.slice(k.indexOf("@") + 1)) : t[k]) }) };
 }
 
 function calcular(parametros = S.parametros, lineas = S.pedido.lineas) {
-  return calcularPedido(lineas.map((l) => ({ ...armarEntrada(l), linea: l })), parametros);
+  return calcularPedido(lineas.map((l) => ({ ...armarEntrada(l), linea: l })), paraCalculo(parametros));
 }
 
 // --- Navegación ------------------------------------------------------------
@@ -268,7 +286,7 @@ function renderEleccion() {
   const pe = productoEfectivo(p);
   const filas = opcionesDe(p)
     .map((a) => {
-      const r = calcularLinea({ ...armarEntrada({ ean: p.ean, accionId: a?.id ?? null, packs: 1 }), parametros: S.parametros });
+      const r = calcularLinea({ ...armarEntrada({ ean: p.ean, accionId: a?.id ?? null, packs: 1 }), parametros: paraCalculo(S.parametros) });
       const id = a?.id ?? "";
       const sel = (eleccion.accionId ?? "") === id;
       const detalle = a
@@ -323,7 +341,7 @@ function renderEleccion() {
 function actualizarTotalEleccion() {
   const el = dlg.querySelector("#hoja-total");
   if (!el) return;
-  const r = calcularLinea({ ...armarEntrada({ ean: eleccion.ean, accionId: eleccion.accionId, packs: eleccion.packs }), parametros: S.parametros });
+  const r = calcularLinea({ ...armarEntrada({ ean: eleccion.ean, accionId: eleccion.accionId, packs: eleccion.packs }), parametros: paraCalculo(S.parametros) });
   el.innerHTML = r.ok ? `${num(eleccion.packs)} ${eleccion.packs === 1 ? "bulto" : "bultos"} · a pagar <strong>${$(r.aPagar)}</strong>` : `<em class="sin-costo">${esc(r.motivo)}: no entra en el total</em>`;
 }
 
@@ -578,7 +596,7 @@ function archivarPedido(nota) {
   guardar("historial", S.historial);
 }
 function calcularSnapshot(h) {
-  return calcularPedido(h.lineas.map((l) => ({ ...armarEntrada(l, l), linea: l })), h.parametros);
+  return calcularPedido(h.lineas.map((l) => ({ ...armarEntrada(l, l), linea: l })), paraCalculo(h.parametros));
 }
 
 let historialAbierto = null;
@@ -905,7 +923,7 @@ tabAct.addEventListener("click", async (e) => {
       b.disabled = true;
       b.textContent = "Leyendo…";
       const [archivoLista, archivoAcciones] = await Promise.all([fl.arrayBuffer(), fa.arrayBuffer()]);
-      const resultado = importarExcel(XLSX, { archivoLista, archivoAcciones, categoriaPorMarca: S.parametros.categoriaPorMarca });
+      const resultado = importarExcel(XLSX, { archivoLista, archivoAcciones, categoriaPorMarca: S.parametros.categoriaPorMarca, reconocimiento: S.parametros.reconocimiento });
       S.importacion = { resultado, categorias: {}, archivos: [fl.name, fa.name] };
     } catch (err) {
       S.importacion = { error: `No pude leer los archivos: ${err.message}` };
@@ -1009,3 +1027,4 @@ tabPar.addEventListener("click", (e) => {
 window.calculadora = { calcularLinea, calcularPedido, estado: S };
 
 render();
+if (avisoMesNuevo) avisar(avisoMesNuevo);

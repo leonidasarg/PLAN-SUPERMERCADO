@@ -119,10 +119,67 @@ export function importarAcciones({ filas, combinadas = [] }) {
 }
 
 /**
+ * Acciones con calculadora (formato desde diciembre 2026), hoja Base, encabezados en la fila 1:
+ * A tipo · B región · C desde · D hasta · E EAN · F descripción · G dinámica · H descuento (negativo)
+ * I costo neto por pack · J costo neto por unidad (I ÷ unidades) · K % reconocido · L unidades · M NC neta.
+ * La calculadora (I a M) se guarda solo para verificar: el cálculo de la página es por bultos cerrados.
+ */
+export function importarAccionesBase({ filas }) {
+  const filasAcciones = [];
+  for (let i = 1; i < filas.length; i++) {
+    const f = filas[i] || [];
+    const ean = normalizarEan(f[4]);
+    if (!ean) continue;
+    const h = numero(f[7]);
+    const descuento = h == null ? null : redondear(Math.abs(h), 10);
+    const din = typeof f[6] === "string" ? texto(f[6]) : null;
+    const costoNeto = numero(f[8]);
+    const costoUnidad = numero(f[9]);
+    filasAcciones.push({
+      fila: i + 1,
+      periodo: texto(f[0]),
+      region: texto(f[1]),
+      desde: fechaISO(f[2]),
+      hasta: fechaISO(f[3]),
+      ean,
+      marca: null,
+      tamanoMl: null,
+      descripcion: texto(f[5]),
+      dinamica: din ?? (descuento == null ? null : `${Math.round(descuento * 100)}% Dcto`),
+      descuento,
+      sugerido: null,
+      calculadora: {
+        costoNeto,
+        unidades: costoNeto && costoUnidad ? Math.round((costoNeto / costoUnidad) * 1000) / 1000 : null,
+        reconocimiento: numero(f[10]),
+      },
+    });
+  }
+  return { filasAcciones, combinadasDinamica: [], formato: "base" };
+}
+
+/** Lee el archivo de acciones en cualquiera de los dos formatos: Hoja1 (hasta noviembre 2026) o Base (con calculadora). */
+export function leerAcciones(XLSX, datos) {
+  const libro = XLSX.read(datos, { type: datos instanceof ArrayBuffer ? "array" : "buffer", cellDates: false });
+  if (libro.Sheets.Hoja1) return importarAcciones(hojaAFilas(XLSX, libro.Sheets.Hoja1));
+  if (libro.Sheets.Base) return importarAccionesBase(hojaAFilas(XLSX, libro.Sheets.Base));
+  throw new Error(`No encontré la hoja de acciones ("Hoja1" o "Base"). Hojas del archivo: ${libro.SheetNames.join(", ")}`);
+}
+
+/** Marca de un producto que solo está en acciones (el formato Base no trae marca): la marca conocida más larga con la que empieza la descripción. */
+function deducirMarca(descripcion, marcasConocidas) {
+  const d = (descripcion ?? "").toLowerCase();
+  const m = marcasConocidas.filter((x) => d.startsWith(x.toLowerCase() + " ")).sort((a, b) => b.length - a.length)[0];
+  return m ?? (descripcion ?? "").split(" ")[0] ?? null;
+}
+
+/**
  * Cruza lista y acciones por EAN y arma los datos del mes, con avisos para
  * revisar antes de confirmar.
  */
-export function armarDatos({ lista, acciones, categoriaPorMarca }) {
+export function armarDatos({ lista, acciones, categoriaPorMarca, reconocimiento = null }) {
+  const marcasConocidas = [...new Set([...lista.filasProductos.map((f) => f.marca), ...Object.keys(categoriaPorMarca)].filter(Boolean))];
+  for (const a of acciones.filasAcciones) if (!a.marca) a.marca = deducirMarca(a.descripcion, marcasConocidas);
   const avisos = [];
   const productos = [];
   const porEan = new Map();
@@ -209,6 +266,7 @@ export function armarDatos({ lista, acciones, categoriaPorMarca }) {
       dinamica: f.dinamica,
       descuento: f.descuento,
       sugerido: f.sugerido,
+      ...(f.calculadora?.reconocimiento != null ? { reconocimiento: f.calculadora.reconocimiento } : {}),
     });
   }
 
@@ -257,6 +315,35 @@ export function armarDatos({ lista, acciones, categoriaPorMarca }) {
       texto: `Dinámica combinada en las filas ${c.desde} a ${c.hasta}: "${c.texto}". Las filas siguientes a la primera muestran el descuento de la columna J.`,
     });
 
+  // Verificación contra la calculadora del archivo (formato Base). No cambia el cálculo: solo avisa.
+  const recDistinto = [], unidDistintas = [], sinCosto = [];
+  for (const f of acciones.filasAcciones) {
+    const c = f.calculadora;
+    if (!c) continue;
+    const p = porEan.get(f.ean);
+    const prod = p?.duplicadoDe ? porEan.get(p.duplicadoDe) : p;
+    const esperado = reconocimiento && prod?.categoria ? reconocimiento[prod.categoria] : undefined;
+    if (esperado != null && c.reconocimiento != null && Math.abs(esperado - c.reconocimiento) > 1e-9)
+      recDistinto.push(`Fila ${f.fila} · ${f.periodo} · ${f.descripcion}: el archivo reconoce ${Math.round(c.reconocimiento * 100)}% y ${prod.categoria} tiene ${Math.round(esperado * 100)}%`);
+    if (c.costoNeto == null) sinCosto.push(`Fila ${f.fila} · ${f.periodo} · ${f.descripcion}`);
+    else if (prod?.unidadesPorPack && c.unidades && Math.abs(c.unidades - prod.unidadesPorPack) > 0.01)
+      unidDistintas.push(`Fila ${f.fila} · ${f.periodo} · ${f.descripcion}: divide el costo por ${c.unidades} y el pack trae ${prod.unidadesPorPack}`);
+  }
+  if (recDistinto.length) avisos.push({ tipo: "reconocimientoDistinto", nivel: "alerta", texto: `${recDistinto.length} acciones tienen en el archivo un % reconocido distinto al de la categoría en Parámetros. Se usa el del archivo.`, items: recDistinto });
+  if (unidDistintas.length) avisos.push({ tipo: "unidadesCalculadora", nivel: "info", texto: `En ${unidDistintas.length} acciones la calculadora del archivo saca el costo por unidad dividiendo por otra cantidad que la del pack. La página calcula por bultos cerrados, así que no la afecta, pero la nota de crédito del archivo sale distinta.`, items: unidDistintas });
+  if (sinCosto.length) avisos.push({ tipo: "sinCostoNeto", nivel: "info", texto: `${sinCosto.length} acciones no tienen costo neto en la calculadora del archivo.`, items: sinCosto });
+  // Fechas: dentro de un mismo período todas las acciones deberían tener las mismas fechas.
+  const fechasRaras = [];
+  const porPeriodo = new Map();
+  for (const a of accionesOut) (porPeriodo.get(a.periodo) ?? porPeriodo.set(a.periodo, []).get(a.periodo)).push(a);
+  for (const [per, lista] of porPeriodo) {
+    const cuenta = new Map();
+    for (const a of lista) cuenta.set(`${a.desde}|${a.hasta}`, (cuenta.get(`${a.desde}|${a.hasta}`) ?? 0) + 1);
+    const [comun] = [...cuenta.entries()].sort((x, y) => y[1] - x[1])[0] ?? [];
+    for (const a of lista) if (`${a.desde}|${a.hasta}` !== comun) fechasRaras.push(`${per} · ${porEan.get(a.ean)?.descripcion ?? a.ean}: ${a.desde} a ${a.hasta} (el resto de ${per} va ${comun.replace("|", " a ")})`);
+  }
+  if (fechasRaras.length) avisos.push({ tipo: "fechasRaras", nivel: "alerta", texto: `${fechasRaras.length} acciones tienen fechas distintas al resto de su período.`, items: fechasRaras });
+
   const meses = [...new Set(accionesOut.map((a) => a.desde?.slice(0, 7)).filter(Boolean))].sort();
   const mes = meses[0] ?? lista.vigencia?.slice(0, 7) ?? null;
   if (meses.length > 1) avisos.push({ tipo: "variosMeses", nivel: "alerta", texto: `Las acciones abarcan más de un mes (${meses.join(", ")}). Se toma ${mes}.` });
@@ -284,10 +371,10 @@ export function armarDatos({ lista, acciones, categoriaPorMarca }) {
 }
 
 /** Todo junto, a partir de los dos archivos. */
-export function importarExcel(XLSX, { archivoLista, archivoAcciones, categoriaPorMarca }) {
+export function importarExcel(XLSX, { archivoLista, archivoAcciones, categoriaPorMarca, reconocimiento = null }) {
   const lista = importarLista(leerLibro(XLSX, archivoLista, "ARCA"));
-  const acciones = importarAcciones(leerLibro(XLSX, archivoAcciones, "Hoja1"));
+  const acciones = leerAcciones(XLSX, archivoAcciones);
   if (!lista.filasProductos.length) throw new Error("La lista de precios no tiene productos desde la fila 7 de la hoja ARCA.");
-  if (!acciones.filasAcciones.length) throw new Error("El archivo de acciones no tiene filas en la hoja Hoja1.");
-  return armarDatos({ lista, acciones, categoriaPorMarca });
+  if (!acciones.filasAcciones.length) throw new Error("El archivo de acciones no tiene filas con EAN.");
+  return armarDatos({ lista, acciones, categoriaPorMarca, reconocimiento });
 }

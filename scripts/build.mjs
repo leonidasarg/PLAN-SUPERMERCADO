@@ -16,6 +16,10 @@ import * as XLSX from "../node_modules/xlsx/xlsx.mjs";
 import { leerLibro, importarLista } from "../src/importador.mjs";
 
 const raiz = new URL("../", import.meta.url);
+// Carpeta con productos.json y acciones.json del mes (por defecto datos/). Ej.: DATOS_DIR=datos/diciembre
+const DIR = process.env.DATOS_DIR ?? "datos";
+// Vigencia de la lista: la de VIGENCIA_LISTA si se da, si no la celda B3 del Excel de fuentes/.
+const VIGENCIA = process.env.VIGENCIA_LISTA ?? null;
 const leer = (p) => readFileSync(new URL(p, raiz), "utf8");
 const json = (p) => JSON.parse(leer(p));
 const existe = (p) => existsSync(new URL(p, raiz));
@@ -42,13 +46,13 @@ const SIN_DATOS = {
 };
 
 function datosDelMes() {
-  const productos = json("datos/productos.json");
-  const acciones = json("datos/acciones.json");
+  const productos = json(`${DIR}/productos.json`);
+  const acciones = json(`${DIR}/acciones.json`);
   const parametros = json("datos/parametros.json");
   const mes = acciones.map((a) => a.desde).filter(Boolean).sort()[0].slice(0, 7);
   // La vigencia de la lista sale de la celda B3 del Excel de fuentes/.
   const archivoLista = readdirSync(new URL("fuentes/", raiz)).find((f) => /^LDP.*\.xlsx$/i.test(f));
-  const vigenciaLista = importarLista(leerLibro(XLSX, readFileSync(new URL(`fuentes/${archivoLista}`, raiz)), "ARCA")).vigencia;
+  const vigenciaLista = VIGENCIA ?? importarLista(leerLibro(XLSX, readFileSync(new URL(`fuentes/${archivoLista}`, raiz)), "ARCA")).vigencia;
   return { datos: { id: `${mes}|${vigenciaLista}`, mes, vigenciaLista, importado: null, productos, acciones }, parametros };
 }
 
