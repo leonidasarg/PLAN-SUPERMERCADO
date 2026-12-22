@@ -225,7 +225,7 @@ ulResultados.addEventListener("click", (e) => {
   if (li) abrirEleccion(li.dataset.ean);
 });
 
-// --- Elegir acción y packs --------------------------------------------------
+// --- Elegir acción y bultos --------------------------------------------------
 const dlg = document.getElementById("elegir");
 let eleccion = null;
 
@@ -265,7 +265,7 @@ function renderEleccion() {
         ? `<span class="acc-fechas">${fechaCorta(a.desde)} al ${fechaCorta(a.hasta)}${a.region && a.region !== "Todas" ? ` · ${esc(a.region)}` : ""}${a.ean !== p.ean ? ` · EAN ${esc(a.ean)}` : ""}</span>`
         : `<span class="acc-fechas">Solo descuento de lista${S.parametros.llegaAObjetivos ? " y objetivos" : ""}</span>`;
       const precio = r.ok
-        ? `<span class="acc-precio">${$(r.precioPack)}<small>${pct(r.descuentoTotal)} · ${$(r.costoUnidad)} c/u</small></span>`
+        ? `<span class="acc-precio">${$(r.precioPack)}<small>${pct(r.descuentoTotal)} de descuento · por bulto</small></span>`
         : `<span class="acc-precio"><em class="sin-costo">${esc(r.motivo)}</em></span>`;
       return `<label class="opcion ${sel ? "elegida" : ""}">
         <input type="radio" name="accion" value="${esc(id)}" ${sel ? "checked" : ""}>
@@ -287,9 +287,9 @@ function renderEleccion() {
           <p class="cod-grande">${p.codigo ?? "Sin código"}</p>
           <h2 id="elegir-titulo">${esc(p.descripcion)}</h2>
           <p class="meta">EAN ${esc(p.ean)}${(IDX.aliases.get(p.ean) ?? []).map((e) => ` · alias ${esc(e)}`).join("")}
-            ${p.unidadesPorPack ? ` · ${p.unidadesPorPack} u. por pack` : ""}
+            ${p.unidadesPorPack ? ` · ${p.unidadesPorPack} u. por bulto` : ""}
             ${pe.categoria ? ` · ${esc(pe.categoria)}` : ""}</p>
-          <p class="meta">${sinCosto ? '<em class="sin-costo">Sin costo en lista</em> — se puede cargar, pero no entra en el total.' : `Lista ${$(p.listaPorPack)} por pack`}</p>
+          <p class="meta">${sinCosto ? '<em class="sin-costo">Sin costo en lista</em> — se puede cargar, pero no entra en el total.' : `Lista ${$(p.listaPorPack)} por bulto`}</p>
         </div>
         <button type="button" class="cerrar" data-cerrar aria-label="Cerrar">✕</button>
       </header>
@@ -298,10 +298,10 @@ function renderEleccion() {
         ${filas}
       </fieldset>
       <div class="hoja-pie">
-        <div class="stepper" role="group" aria-label="Packs">
-          <button type="button" data-paso="-1" aria-label="Un pack menos">−</button>
-          <input id="packs" name="packs" type="number" inputmode="numeric" min="1" step="1" value="${eleccion.packs}" aria-label="Packs">
-          <button type="button" data-paso="1" aria-label="Un pack más">+</button>
+        <div class="stepper" role="group" aria-label="Bultos">
+          <button type="button" data-paso="-1" aria-label="Un bulto menos">−</button>
+          <input id="packs" name="packs" type="number" inputmode="numeric" min="1" step="1" value="${eleccion.packs}" aria-label="Bultos">
+          <button type="button" data-paso="1" aria-label="Un bulto más">+</button>
         </div>
         <button type="submit" class="primario" id="btn-agregar">${eleccion.lineaId ? "Guardar cambios" : "Agregar al pedido"}</button>
       </div>
@@ -314,7 +314,7 @@ function actualizarTotalEleccion() {
   const el = dlg.querySelector("#hoja-total");
   if (!el) return;
   const r = calcularLinea({ ...armarEntrada({ ean: eleccion.ean, accionId: eleccion.accionId, packs: eleccion.packs }), parametros: S.parametros });
-  el.innerHTML = r.ok ? `${num(eleccion.packs)} ${eleccion.packs === 1 ? "pack" : "packs"} · a pagar <strong>${$(r.aPagar)}</strong>` : `<em class="sin-costo">${esc(r.motivo)}: no entra en el total</em>`;
+  el.innerHTML = r.ok ? `${num(eleccion.packs)} ${eleccion.packs === 1 ? "bulto" : "bultos"} · a pagar <strong>${$(r.aPagar)}</strong>` : `<em class="sin-costo">${esc(r.motivo)}: no entra en el total</em>`;
 }
 
 dlg.addEventListener("change", (e) => {
@@ -342,7 +342,7 @@ dlg.addEventListener("click", (e) => {
 dlg.addEventListener("submit", (e) => {
   e.preventDefault();
   if (!(eleccion.packs > 0)) {
-    avisar("Cargá al menos 1 pack.");
+    avisar("Cargá al menos 1 bulto.");
     return;
   }
   const p = IDX.porEan.get(eleccion.ean);
@@ -354,7 +354,7 @@ dlg.addEventListener("submit", (e) => {
     const igual = S.pedido.lineas.find((l) => l.ean === eleccion.ean && (l.accionId ?? null) === (eleccion.accionId ?? null));
     if (igual) {
       igual.packs += eleccion.packs;
-      avisar(`Sumados ${eleccion.packs} packs a la línea existente (${igual.packs} en total)`);
+      avisar(`Sumados ${eleccion.packs} bultos a la línea existente (${igual.packs} en total)`);
     } else {
       S.pedido.lineas.push({ id: uid(), ean: eleccion.ean, accionId: eleccion.accionId, packs: eleccion.packs });
       avisar(`Agregado: ${p.codigo ?? ""} ${p.descripcion}`);
@@ -387,13 +387,13 @@ function renderLineas() {
   if (!r.detalle.length) {
     cont.innerHTML = `<div class="vacio-grande">
       <p><strong>El pedido está vacío.</strong></p>
-      <p>Buscá un producto por código, nombre o EAN, elegí la acción y cargá los packs.</p>
+      <p>Buscá un producto por código, nombre o EAN, elegí la acción y cargá los bultos.</p>
     </div>`;
     return;
   }
   cont.innerHTML = `
     <div class="lineas-cab" aria-hidden="true">
-      <span>Código</span><span>Producto / acción</span><span>Packs</span><span>Precio pack</span><span>Costo u.</span><span>Dto.</span><span>A pagar</span><span></span>
+      <span>Código</span><span>Producto / acción</span><span>Bultos</span><span>Precio final x bulto</span><span>Dto.</span><span>A pagar</span><span></span>
     </div>
     <ol class="lineas">${r.detalle.map(renderLinea).join("")}</ol>`;
 }
@@ -415,16 +415,15 @@ function renderLinea(d) {
       </label>
     </span>
     <span class="l-packs">
-      <span class="stepper chico" role="group" aria-label="Packs">
-        <button type="button" data-accion="menos" aria-label="Un pack menos">−</button>
-        <input type="number" inputmode="numeric" min="0" step="1" value="${l.packs}" data-campo="packs" aria-label="Packs">
-        <button type="button" data-accion="mas" aria-label="Un pack más">+</button>
+      <span class="stepper chico" role="group" aria-label="Bultos">
+        <button type="button" data-accion="menos" aria-label="Un bulto menos">−</button>
+        <input type="number" inputmode="numeric" min="0" step="1" value="${l.packs}" data-campo="packs" aria-label="Bultos">
+        <button type="button" data-accion="mas" aria-label="Un bulto más">+</button>
       </span>
     </span>
     ${
       res.ok
-        ? `<span class="l-num" data-k="Precio pack">${$(res.precioPack)}</span>
-           <span class="l-num" data-k="Costo u.">${$(res.costoUnidad)}</span>
+        ? `<span class="l-num l-precio" data-k="Precio final por bulto">${$(res.precioPack)}</span>
            <span class="l-num" data-k="Dto. total">${pct(res.descuentoTotal)}</span>
            <span class="l-num l-total" data-k="A pagar">${$(res.aPagar)}</span>`
         : `<span class="l-motivo"><em class="sin-costo">${esc(res.motivo)}</em> · no entra en el total</span>`
@@ -474,7 +473,7 @@ function renderResumen() {
       <div>
         <p class="total-etq">Total a pagar</p>
         <p class="total" id="total-a-pagar">${$(t.aPagar)}</p>
-        <p class="total-sub"><span id="total-packs">${num(t.packs)}</span> packs · ${r.detalle.length} ${r.detalle.length === 1 ? "línea" : "líneas"} · ${llega ? "con" : "sin"} objetivos</p>
+        <p class="total-sub"><span id="total-packs">${num(t.packs)}</span> bultos · ${r.detalle.length} ${r.detalle.length === 1 ? "línea" : "líneas"} · ${llega ? "con" : "sin"} objetivos</p>
       </div>
       <button type="button" class="desglose-btn" data-r="desglose" aria-expanded="${S.verDesglose}">${S.verDesglose ? "Ocultar" : "Ver"} desglose</button>
     </div>
@@ -500,6 +499,7 @@ function renderResumen() {
     </dl>
     <div class="resumen-acciones">
       <button type="button" data-r="exportar" ${r.detalle.length ? "" : "disabled"}>Exportar a Excel</button>
+      <button type="button" data-r="pdf" ${r.detalle.length ? "" : "disabled"}>Exportar a PDF</button>
       <button type="button" data-r="archivar" ${r.detalle.length ? "" : "disabled"}>Guardar en historial</button>
       <button type="button" data-r="vaciar" class="secundario" ${r.detalle.length ? "" : "disabled"}>Vaciar</button>
     </div>`;
@@ -514,6 +514,7 @@ document.getElementById("resumen").addEventListener("click", (e) => {
     guardar("verDesglose", S.verDesglose);
     renderResumen();
   } else if (a === "exportar") exportarExcel(snapshotPedido());
+  else if (a === "pdf") exportarPDF(snapshotPedido());
   else if (a === "archivar") {
     const nota = prompt("Nombre o nota para este pedido (opcional):", "");
     if (nota === null) return;
@@ -587,18 +588,19 @@ function renderHistorial() {
             const r = historialAbierto === h.id ? calcularSnapshot(h) : null;
             return `<li class="hist-item" data-h="${esc(h.id)}">
             <div class="hist-fila">
-              <div><strong>${esc(h.nota || "Pedido")}</strong><small>${new Date(h.guardado).toLocaleString("es-AR", { dateStyle: "short", timeStyle: "short" })} · ${num(t.packs)} packs · ${h.lineas.length} líneas</small></div>
+              <div><strong>${esc(h.nota || "Pedido")}</strong><small>${new Date(h.guardado).toLocaleString("es-AR", { dateStyle: "short", timeStyle: "short" })} · ${num(t.packs)} bultos · ${h.lineas.length} líneas</small></div>
               <span class="hist-total">${$(t.aPagar)}</span>
             </div>
             <div class="hist-botones">
               <button type="button" data-hb="ver">${r ? "Ocultar" : "Ver"}</button>
               <button type="button" data-hb="exportar">Exportar a Excel</button>
+              <button type="button" data-hb="pdf">Exportar a PDF</button>
               ${h.datosId === S.datos.id ? '<button type="button" data-hb="copiar">Copiar al pedido actual</button>' : ""}
               <button type="button" data-hb="borrar" class="secundario">Borrar</button>
             </div>
             ${
               r
-                ? `<table class="tabla"><thead><tr><th>Código</th><th>Producto</th><th>Acción</th><th class="n">Packs</th><th class="n">Precio pack</th><th class="n">A pagar</th></tr></thead><tbody>${r.detalle
+                ? `<table class="tabla"><thead><tr><th>Código</th><th>Producto</th><th>Acción</th><th class="n">Bultos</th><th class="n">Precio final x bulto</th><th class="n">A pagar</th></tr></thead><tbody>${r.detalle
                     .map(
                       (d) => `<tr><td>${d.producto.codigo ?? "—"}</td><td>${esc(d.producto.descripcion)}</td><td>${esc(etiquetaAccion(d.accion))}</td><td class="n">${num(d.packs)}</td>
                   ${d.resultado.ok ? `<td class="n">${$(d.resultado.precioPack)}</td><td class="n">${$(d.resultado.aPagar)}</td>` : `<td colspan="2"><em class="sin-costo">${esc(d.resultado.motivo)}</em></td>`}</tr>`
@@ -618,6 +620,7 @@ document.getElementById("tab-historial").addEventListener("click", (e) => {
   const h = S.historial.find((x) => x.id === b.closest("[data-h]").dataset.h);
   if (b.dataset.hb === "ver") historialAbierto = historialAbierto === h.id ? null : h.id;
   else if (b.dataset.hb === "exportar") return exportarExcel(h);
+  else if (b.dataset.hb === "pdf") return exportarPDF(h);
   else if (b.dataset.hb === "copiar") {
     for (const l of h.lineas) S.pedido.lineas.push({ id: uid(), ean: l.ean, accionId: l.accionId, packs: l.packs });
     guardar("pedido", S.pedido);
@@ -651,7 +654,7 @@ function exportarExcel(snap) {
     [`Pedido ${nombreMes(snap.mes)}${snap.nota ? ` · ${snap.nota}` : ""}`],
     [`Lista vigente ${fechaLarga(snap.vigenciaLista)} · ${snap.parametros.llegaAObjetivos ? "Llegando" : "Sin llegar"} a objetivos · Exportado ${new Date().toLocaleString("es-AR")}`],
     [],
-    ["Código", "EAN", "Producto", ...periodos.map((p) => `Packs ${p}`), "Total packs", "A pagar", "Observaciones"],
+    ["Código", "EAN", "Producto", ...periodos.map((p) => `Bultos ${p}`), "Total bultos", "A pagar", "Observaciones"],
   ];
   for (const f of porProducto.values())
     filas.push([
@@ -679,6 +682,58 @@ function exportarExcel(snap) {
   XLSX.utils.book_append_sheet(wb, ws, "Pedido");
   const fecha = new Date().toISOString().slice(0, 10);
   XLSX.writeFile(wb, `pedido-${snap.mes}-${fecha}.xlsx`);
+}
+
+// --- Exportar a PDF -------------------------------------------------------------
+// Arma un reporte limpio (solo visible al imprimir) y abre el diálogo de
+// impresión: ahí se elige "Guardar como PDF". El título del documento es el
+// nombre de archivo que proponen los navegadores.
+function exportarPDF(snap) {
+  const r = calcularSnapshot(snap);
+  const t = r.totales;
+  const P = snap.parametros;
+  const sc = r.sinCalcular.length;
+  const fecha = new Date();
+  let cont = document.getElementById("impresion");
+  if (!cont) {
+    cont = document.createElement("section");
+    cont.id = "impresion";
+    document.body.appendChild(cont);
+  }
+  cont.innerHTML = `
+    <header class="imp-cab">
+      <div>
+        <h1>Pedido ${esc(nombreMes(snap.mes))}${snap.nota ? ` · ${esc(snap.nota)}` : ""}</h1>
+        <p>Lista vigente ${fechaLarga(snap.vigenciaLista)} · ${P.llegaAObjetivos ? "Llegando" : "Sin llegar"} a objetivos · ${fecha.toLocaleString("es-AR", { dateStyle: "short", timeStyle: "short" })}</p>
+      </div>
+      <div class="imp-total"><span>Total a pagar</span><strong>${$(t.aPagar)}</strong><small>${num(t.packs)} bultos</small></div>
+    </header>
+    <table class="imp-tabla">
+      <thead><tr><th>Código</th><th>Producto</th><th>Acción</th><th class="n">Bultos</th><th class="n">Precio final por bulto</th><th class="n">Dto.</th><th class="n">A pagar</th></tr></thead>
+      <tbody>${r.detalle
+        .map(
+          (d) => `<tr${d.resultado.ok ? "" : ' class="imp-sin"'}><td>${d.producto.codigo ?? "—"}</td><td>${esc(d.producto.descripcion ?? d.producto.ean)}</td><td>${esc(etiquetaAccion(d.accion))}</td><td class="n">${num(d.packs)}</td>
+          ${d.resultado.ok ? `<td class="n">${$(d.resultado.precioPack)}</td><td class="n">${pct(d.resultado.descuentoTotal)}</td><td class="n">${$(d.resultado.aPagar)}</td>` : `<td colspan="3" class="n">${esc(d.resultado.motivo)}: no entra en el total</td>`}</tr>`
+        )
+        .join("")}</tbody>
+    </table>
+    <dl class="imp-desglose">
+      <div><dt>A lista</dt><dd>${$(t.compraLista)}</dd></div>
+      <div><dt>Descuento ${pct(P.descuentoLista)}</dt><dd>− ${$(t.descuentoLista)}</dd></div>
+      <div><dt>Extra ${pct(P.extraObjetivos)} objetivos</dt><dd>${P.llegaAObjetivos ? `− ${$(t.extraObjetivos)}` : "No aplica"}</dd></div>
+      <div><dt>Reconocido por la embotelladora</dt><dd>− ${$(t.reconoceEmbotelladora)}</dd></div>
+      <div class="imp-final"><dt>Total a pagar</dt><dd>${$(t.aPagar)}</dd></div>
+    </dl>
+    ${sc ? `<p class="imp-nota">${sc} ${sc === 1 ? "línea sin calcular no está incluida" : "líneas sin calcular no están incluidas"} en el total.</p>` : ""}`;
+  const titulo = document.title;
+  document.title = `pedido-${snap.mes}-${fecha.toISOString().slice(0, 10)}`;
+  const restaurar = () => {
+    document.title = titulo;
+    window.removeEventListener("afterprint", restaurar);
+  };
+  window.addEventListener("afterprint", restaurar);
+  window.print();
+  setTimeout(restaurar, 1000);
 }
 
 // --- Actualización mensual ----------------------------------------------------
@@ -750,7 +805,7 @@ function renderRevision(imp) {
         )
         .join("")}</ul>` : '<p class="ok">Sin avisos.</p>'}
       ${cambiosPrecio.length ? `<details><summary>Cambios de precio (${cambiosPrecio.length})</summary><table class="tabla"><thead><tr><th>Código</th><th>Producto</th><th class="n">Antes</th><th class="n">Ahora</th></tr></thead><tbody>${cambiosPrecio.map((p) => `<tr><td>${p.codigo ?? "—"}</td><td>${esc(p.descripcion)}</td><td class="n">${$(actual.get(p.ean).listaPorPack)}</td><td class="n">${$(p.listaPorPack)}</td></tr>`).join("")}</tbody></table></details>` : ""}
-      <details><summary>Productos leídos (${datos.productos.length})</summary><div class="tabla-scroll"><table class="tabla"><thead><tr><th>Código</th><th>EAN</th><th>Descripción</th><th>Marca</th><th>Categoría</th><th class="n">U/pack</th><th class="n">Lista/pack</th></tr></thead><tbody>${tablaProd}</tbody></table></div></details>
+      <details><summary>Productos leídos (${datos.productos.length})</summary><div class="tabla-scroll"><table class="tabla"><thead><tr><th>Código</th><th>EAN</th><th>Descripción</th><th>Marca</th><th>Categoría</th><th class="n">U/bulto</th><th class="n">Lista/bulto</th></tr></thead><tbody>${tablaProd}</tbody></table></div></details>
       <details><summary>Acciones leídas (${datos.acciones.length})</summary><div class="tabla-scroll"><table class="tabla"><thead><tr><th>Tipo</th><th>Fechas</th><th>Región</th><th>EAN</th><th>Producto</th><th>Dinámica</th><th class="n">Dto.</th></tr></thead><tbody>${tablaAcc}</tbody></table></div></details>
       <h2>3. Confirmá</h2>
       ${hayPedido ? `<p class="alerta">Tenés un pedido en curso (${S.pedido.lineas.length} líneas, ${esc(nombreMes(S.pedido.mes))}). Al confirmar se guarda en el historial con sus precios y empezás uno nuevo con los precios nuevos.</p>` : ""}

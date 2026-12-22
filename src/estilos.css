@@ -89,20 +89,21 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 3px s
 .l-num { font-variant-numeric: tabular-nums; display: flex; justify-content: space-between; font-size: 0.92rem; }
 .l-num::before { content: attr(data-k); color: var(--tinta-3); font-size: 0.82rem; }
 .l-total { font-weight: 800; font-size: 1.02rem; }
+.l-precio { font-weight: 700; }
 .l-motivo { grid-column: 1 / -1; font-size: 0.88rem; }
 @media (max-width: 719px) {
   .linea { grid-template-areas: "cod prod borrar" "packs packs packs"; }
   .linea .l-num { grid-column: 1 / -1; }
-  .linea .l-num:nth-of-type(4) { border-top: 1px solid var(--fondo); padding-top: 0.3rem; }
+  .linea .l-total { border-top: 1px solid var(--fondo); padding-top: 0.3rem; }
 }
 @media (min-width: 720px) {
-  .lineas-cab, .linea { grid-template-columns: 3.2rem minmax(0, 1fr) 7.6rem 6.2rem 5.4rem 3.8rem 7rem 2.2rem; grid-template-areas: none; align-items: center; }
+  .lineas-cab, .linea { grid-template-columns: 3.2rem minmax(0, 1fr) 7.6rem 7.4rem 3.8rem 7rem 2.2rem; grid-template-areas: none; align-items: center; }
   .lineas-cab { display: grid; gap: 0.6rem; padding: 0 0.8rem 0.35rem; font-size: 0.75rem; color: var(--tinta-3); text-transform: uppercase; letter-spacing: 0.03em; }
   .lineas-cab span:nth-child(n + 4) { text-align: right; }
   .linea > * { grid-area: auto; }
   .l-num { justify-content: flex-end; }
   .l-num::before { content: none; }
-  .l-motivo { grid-column: 4 / 8; text-align: right; }
+  .l-motivo { grid-column: 4 / 7; text-align: right; }
 }
 
 /* Stepper */
@@ -238,3 +239,30 @@ summary { cursor: pointer; font-weight: 600; padding: 0.3rem 0; }
 .enlace { background: none; border: 0; padding: 0; color: #1b4f8a; text-decoration: underline; font-weight: 700; font-size: inherit; }
 .inicio ol { margin: 0.5rem 0 0; padding-left: 1.2rem; display: grid; gap: 0.5rem; }
 .buscador input:disabled { background: #eceef1; }
+
+/* Reporte para PDF: solo se ve al imprimir */
+#impresion { display: none; }
+@media print {
+  @page { size: A4; margin: 12mm; }
+  body { background: #fff; }
+  body > *:not(#impresion) { display: none !important; }
+  #impresion { display: block; color: #000; font-size: 10pt; }
+  .imp-cab { display: flex; justify-content: space-between; align-items: flex-start; gap: 1rem; border-bottom: 2px solid #000; padding-bottom: 0.5rem; margin-bottom: 0.6rem; }
+  .imp-cab h1 { font-size: 15pt; margin: 0 0 0.2rem; }
+  .imp-cab p { margin: 0; font-size: 9pt; color: #333; }
+  .imp-total { text-align: right; display: flex; flex-direction: column; }
+  .imp-total span { font-size: 8pt; text-transform: uppercase; letter-spacing: 0.04em; }
+  .imp-total strong { font-size: 17pt; }
+  .imp-total small { color: #333; }
+  .imp-tabla { width: 100%; border-collapse: collapse; }
+  .imp-tabla th, .imp-tabla td { border-bottom: 1px solid #bbb; padding: 4px 5px; text-align: left; vertical-align: top; }
+  .imp-tabla th { font-size: 8pt; text-transform: uppercase; border-bottom: 1.5px solid #000; }
+  .imp-tabla .n { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .imp-tabla tr { break-inside: avoid; }
+  .imp-sin td { color: #7a4b00; font-style: italic; }
+  .imp-desglose { margin: 0.8rem 0 0 auto; width: 60%; min-width: 260px; }
+  .imp-desglose div { display: flex; justify-content: space-between; padding: 2px 0; }
+  .imp-desglose dd { margin: 0; font-variant-numeric: tabular-nums; }
+  .imp-final { border-top: 1.5px solid #000; margin-top: 2px; font-weight: 800; font-size: 11pt; }
+  .imp-nota { font-size: 9pt; color: #7a4b00; margin-top: 0.5rem; }
+}

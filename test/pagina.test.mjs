@@ -82,10 +82,12 @@ test("pedido de prueba cargado desde el celular: total, packs y línea sin calcu
   assert.equal(await page.locator("#total-packs").innerText(), PACKS);
   assert.match(await page.locator("#sin-calcular").innerText(), /^1 línea sin calcular/);
   assert.match(await page.locator(".linea.sin-calcular").innerText(), /Sin costo en lista/);
-  // Primera línea (Coca-Cola 3 L FDS1): precio por pack, costo por unidad, descuento y a pagar.
+  // Primera línea (Coca-Cola 3 L FDS1): precio final por bulto, descuento y a pagar; sin costo por unidad.
   const e = casos.lineas[0].esperado;
   const coca = limpio(await page.locator(".linea").first().innerText());
-  for (const t of [String(productos.get(casos.lineas[0].ean).codigo), $(e.precioPack), $(e.costoUnidad), pct(e.descuentoTotal), $(e.aPagar)]) assert.ok(coca.includes(t), `falta ${t} en: ${coca}`);
+  for (const t of [String(productos.get(casos.lineas[0].ean).codigo), $(e.precioPack), pct(e.descuentoTotal), $(e.aPagar)]) assert.ok(coca.includes(t), `falta ${t} en: ${coca}`);
+  assert.ok(!coca.includes($(e.costoUnidad)), "no debe mostrar el costo por unidad");
+  assert.ok(!(await page.locator("body").innerText()).includes("Costo u"));
 });
 
 test("interruptor de objetivos y desglose", async () => {
@@ -127,16 +129,40 @@ test("exportar a Excel", async () => {
   const filas = XLSX.utils.sheet_to_json(XLSX.read(readFileSync(await descarga.path())).Sheets.Pedido, { header: 1, defval: "" });
   const cab = filas[3];
   assert.deepEqual(cab.slice(0, 3), ["Código", "EAN", "Producto"]);
-  for (const c of ["Packs Sin acción", "Packs Mensual", "Packs FDS1", "Total packs", "A pagar"]) assert.ok(cab.includes(c), c);
+  for (const c of ["Bultos Sin acción", "Bultos Mensual", "Bultos FDS1", "Total bultos", "A pagar"]) assert.ok(cab.includes(c), c);
   const coca = filas.find((f) => f[0] === productos.get(casos.lineas[0].ean).codigo);
-  assert.equal(coca[cab.indexOf("Packs Sin acción")], 10);
-  assert.equal(coca[cab.indexOf("Packs FDS1")], 10);
-  assert.equal(coca[cab.indexOf("Total packs")], 20);
+  assert.equal(coca[cab.indexOf("Bultos Sin acción")], 10);
+  assert.equal(coca[cab.indexOf("Bultos FDS1")], 10);
+  assert.equal(coca[cab.indexOf("Total bultos")], 20);
   assert.equal(typeof coca[1], "string");
   const total = filas.find((f) => f[2] === "TOTAL");
   const sinCosto = casos.pedido.lineas.filter((l) => productos.get(l.ean).listaPorPack == null).reduce((s, l) => s + l.packs, 0);
-  assert.equal(total[cab.indexOf("Total packs")], casos.pedido.totales.packs + sinCosto); // calculados + sin costo
+  assert.equal(total[cab.indexOf("Total bultos")], casos.pedido.totales.packs + sinCosto); // calculados + sin costo
   assert.equal(Math.round(total[cab.indexOf("A pagar")]), Math.round(casos.pedido.totales.aPagar));
+});
+
+test("exportar a PDF: reporte con precio final por bulto, sin costo por unidad", async () => {
+  await page.evaluate(() => {
+    window.__impresiones = 0;
+    window.print = () => window.__impresiones++;
+  });
+  await page.click("[data-r=pdf]");
+  assert.equal(await page.evaluate(() => window.__impresiones), 1);
+  const rep = page.locator("#impresion");
+  const texto = limpio(await rep.innerText().catch(() => "")) || limpio(await rep.evaluate((el) => el.textContent));
+  for (const t of ["Precio final por bulto", TOTAL, $(casos.lineas[0].esperado.precioPack), "Sin costo en lista: no entra en el total"]) assert.ok(texto.includes(t), `falta ${t}`);
+  assert.ok(!texto.includes($(casos.lineas[0].esperado.costoUnidad)));
+  // Se genera un PDF real con el estilo de impresión (solo el reporte).
+  await page.emulateMedia({ media: "print" });
+  assert.ok(await rep.isVisible());
+  assert.ok(!(await page.locator("#resumen").isVisible()));
+  await page.emulateMedia({ media: "screen" });
+  const ctxPdf = await browser.newContext();
+  const pPdf = await ctxPdf.newPage();
+  await pPdf.setContent(await page.content());
+  const pdf = await pPdf.pdf({ format: "A4" });
+  assert.ok(pdf.length > 5000 && pdf.subarray(0, 4).toString() === "%PDF");
+  await ctxPdf.close();
 });
 
 test("guardar en historial y empezar uno nuevo", async () => {
