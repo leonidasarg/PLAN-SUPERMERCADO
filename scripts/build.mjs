@@ -57,9 +57,28 @@ function datosDelMes() {
   return { datos: { id: `${mes}|${vigenciaLista}`, mes, vigenciaLista, importado: null, productos, acciones }, parametros, historial };
 }
 
+/**
+ * El valor puede venir partido en CALCPED_DATOS_1, _2, … (cada pedazo "sha8:texto", con los 8 primeros
+ * hex del sha256 del texto). Así, si un pedazo se daña al cargarlo, el log dice cuál.
+ */
+function valorDeEntorno() {
+  if (!process.env.CALCPED_DATOS_1) return process.env.CALCPED_DATOS ?? null;
+  const partes = [];
+  let malos = [];
+  for (let i = 1; process.env[`CALCPED_DATOS_${i}`]; i++) {
+    const [sha, texto = ""] = process.env[`CALCPED_DATOS_${i}`].trim().split(":");
+    const ok = createHash("sha256").update(texto).digest("hex").slice(0, 8) === sha;
+    console.log(`CALCPED_DATOS_${i}: ${texto.length} caracteres, ${ok ? "OK" : "DAÑADO"}`);
+    if (!ok) malos.push(i);
+    partes.push(texto);
+  }
+  if (malos.length) throw new Error(`Pedazos dañados: ${malos.join(", ")}`);
+  return partes.join("");
+}
+
 /** Datos del mes desde CALCPED_DATOS (JSON comprimido con gzip, en base64). */
 function datosDeEntorno() {
-  const v = process.env.CALCPED_DATOS;
+  const v = valorDeEntorno();
   if (!v) return null;
   const json = gunzipSync(Buffer.from(v, "base64")).toString("utf8"); // gzip verifica CRC: si está dañado, falla
   const d = JSON.parse(json);
