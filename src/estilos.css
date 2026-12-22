@@ -48,7 +48,7 @@ button { cursor: pointer; }
 .primario, .resumen-acciones button, .hist-botones button, .fila-botones button, .tarjeta > button {
   border: 1px solid var(--borde); background: var(--papel); border-radius: 10px; padding: 0.6rem 0.9rem; font-weight: 600; min-height: 44px;
 }
-.primario { background: var(--acento); border-color: var(--acento); color: #fff; }
+button.primario { background: var(--acento); border-color: var(--acento); color: #fff; }
 .secundario { color: var(--tinta-2); }
 button:disabled { opacity: 0.45; cursor: default; }
 button:focus-visible, input:focus-visible, select:focus-visible { outline: 3px solid #4b8ef7; outline-offset: 1px; }
