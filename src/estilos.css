@@ -248,29 +248,51 @@ summary { cursor: pointer; font-weight: 600; padding: 0.3rem 0; }
 .inicio ol { margin: 0.5rem 0 0; padding-left: 1.2rem; display: grid; gap: 0.5rem; }
 .buscador input:disabled { background: #eceef1; }
 
+.campo-cliente { display: flex; align-items: center; gap: 0.5rem; font-size: 0.9rem; color: var(--tinta-2); margin: 0.2rem 0 0.6rem; }
+.campo-cliente input { flex: 1; min-width: 0; font: inherit; padding: 0.45rem 0.6rem; border: 1px solid #d5d9e0; border-radius: 8px; }
+
 /* Reporte para PDF: solo se ve al imprimir */
 #impresion { display: none; }
 @media print {
-  @page { size: A4; margin: 12mm; }
-  body { background: #fff; }
+  @page { size: A4; margin: 14mm 12mm 14mm; }
+  html, body { background: #fff !important; }
   body > *:not(#impresion) { display: none !important; }
-  #impresion { display: block; color: #000; font-size: 10pt; }
-  .imp-cab { display: flex; justify-content: space-between; align-items: flex-start; gap: 1rem; border-bottom: 2px solid #000; padding-bottom: 0.5rem; margin-bottom: 0.6rem; }
-  .imp-cab h1 { font-size: 15pt; margin: 0 0 0.2rem; }
-  .imp-cab p { margin: 0; font-size: 9pt; color: #333; }
-  .imp-total { text-align: right; display: flex; flex-direction: column; }
-  .imp-total span { font-size: 8pt; text-transform: uppercase; letter-spacing: 0.04em; }
-  .imp-total strong { font-size: 17pt; }
-  .imp-total small { color: #333; }
+  #impresion { display: block; color: #1b2430; font-size: 9.5pt; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .imp-cab { display: flex; justify-content: space-between; align-items: stretch; gap: 1rem; background: #1f2a37; color: #fff; border-radius: 10px; padding: 12px 16px; }
+  .imp-sobre { margin: 0; font-size: 7.5pt; letter-spacing: 0.08em; text-transform: uppercase; color: #f4a6a0; font-weight: 700; }
+  .imp-titulo h1 { font-size: 17pt; margin: 2px 0 2px; line-height: 1.15; }
+  .imp-nota-cab { margin: 0; font-size: 9pt; color: #cfd6df; }
+  .imp-total { text-align: right; display: flex; flex-direction: column; justify-content: center; background: #fff; color: #1b2430; border-radius: 8px; padding: 6px 14px; min-width: 9.5rem; }
+  .imp-total span { font-size: 7pt; text-transform: uppercase; letter-spacing: 0.06em; color: #5b6676; font-weight: 700; }
+  .imp-total strong { font-size: 18pt; line-height: 1.1; }
+  .imp-total small { color: #5b6676; font-size: 8pt; }
+  .imp-datos { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0; margin: 10px 0 12px; border: 1px solid #dde2e8; border-radius: 8px; overflow: hidden; }
+  .imp-datos div { padding: 6px 10px; border-left: 1px solid #dde2e8; }
+  .imp-datos div:first-child { border-left: 0; }
+  .imp-datos dt { font-size: 7pt; text-transform: uppercase; letter-spacing: 0.05em; color: #6b7685; font-weight: 700; }
+  .imp-datos dd { margin: 1px 0 0; font-weight: 600; font-size: 9pt; }
   .imp-tabla { width: 100%; border-collapse: collapse; }
-  .imp-tabla th, .imp-tabla td { border-bottom: 1px solid #bbb; padding: 4px 5px; text-align: left; vertical-align: top; }
-  .imp-tabla th { font-size: 8pt; text-transform: uppercase; border-bottom: 1.5px solid #000; }
+  .imp-tabla th { background: #eef1f5; color: #3b4655; font-size: 7pt; text-transform: uppercase; letter-spacing: 0.03em; font-weight: 700; padding: 6px 5px; text-align: left; vertical-align: bottom; white-space: normal; }
+  .imp-tabla th:first-child { border-radius: 6px 0 0 6px; }
+  .imp-tabla th:last-child { border-radius: 0 6px 6px 0; }
+  .imp-tabla td { padding: 5px 5px; border-bottom: 1px solid #e6e9ee; vertical-align: top; font-size: 8.8pt; }
+  .imp-tabla tbody tr:nth-child(even) td { background: #f8f9fb; }
   .imp-tabla .n { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .imp-tabla .cod { color: #5b6676; font-variant-numeric: tabular-nums; }
+  .imp-tabla .acc { color: #3b4655; font-size: 8pt; min-width: 6.5em; }
+  .imp-tabla .fuerte { font-weight: 700; }
+  .imp-tabla td:nth-child(2) { min-width: 15em; }
   .imp-tabla tr { break-inside: avoid; }
-  .imp-sin td { color: #7a4b00; font-style: italic; }
-  .imp-desglose { margin: 0.8rem 0 0 auto; width: 60%; min-width: 260px; }
-  .imp-desglose div { display: flex; justify-content: space-between; padding: 2px 0; }
+  .imp-tabla thead { display: table-header-group; }
+  .imp-sin td { color: #8a5a00; font-style: italic; }
+  .imp-sub { font-size: 9pt; margin: 14px 0 5px; color: #3b4655; text-transform: uppercase; letter-spacing: 0.04em; }
+  .imp-pie { display: flex; justify-content: space-between; align-items: flex-start; gap: 1.5rem; margin-top: 12px; break-inside: avoid; }
+  .imp-notas { flex: 1; font-size: 8pt; color: #6b7685; }
+  .imp-notas p { margin: 0 0 3px; }
+  .imp-desglose { margin: 0; width: 46%; min-width: 250px; border: 1px solid #dde2e8; border-radius: 8px; padding: 8px 12px; }
+  .imp-desglose div { display: flex; justify-content: space-between; padding: 2px 0; font-size: 9pt; }
+  .imp-desglose dt { color: #3b4655; }
   .imp-desglose dd { margin: 0; font-variant-numeric: tabular-nums; }
-  .imp-final { border-top: 1.5px solid #000; margin-top: 2px; font-weight: 800; font-size: 11pt; }
-  .imp-nota { font-size: 9pt; color: #7a4b00; margin-top: 0.5rem; }
+  .imp-parcial { border-top: 1px dashed #cfd5dd; margin-top: 3px; padding-top: 4px !important; }
+  .imp-final { border-top: 2px solid #1f2a37; margin-top: 4px; padding-top: 5px !important; font-weight: 800; font-size: 11pt !important; }
 }

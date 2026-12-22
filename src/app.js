@@ -507,6 +507,7 @@ function renderResumen() {
       <div><dt>Reconocido por la embotelladora</dt><dd>− ${$(t.reconoceEmbotelladora)}</dd></div>
       <div class="desglose-total"><dt>A pagar</dt><dd>${$(t.aPagar)}</dd></div>
     </dl>
+    <label class="campo-cliente">Cliente <input type="text" data-r-campo="cliente" value="${esc(S.pedido.cliente ?? "")}" placeholder="Opcional: sale en el PDF" autocomplete="off"></label>
     <div class="resumen-acciones">
       <button type="button" data-r="exportar" ${r.detalle.length ? "" : "disabled"}>Exportar a Excel</button>
       <button type="button" data-r="pdf" ${r.detalle.length ? "" : "disabled"}>Exportar a PDF</button>
@@ -515,6 +516,11 @@ function renderResumen() {
     </div>`;
 }
 
+document.getElementById("resumen").addEventListener("input", (e) => {
+  if (e.target.dataset.rCampo !== "cliente") return;
+  S.pedido.cliente = e.target.value;
+  guardar("pedido", S.pedido);
+});
 document.getElementById("resumen").addEventListener("click", (e) => {
   const b = e.target.closest("[data-r]");
   if (!b) return;
@@ -554,6 +560,7 @@ function snapshotPedido(nota = "") {
   return {
     id: S.pedido.id,
     nota,
+    cliente: S.pedido.cliente ?? "",
     mes: S.datos.mes,
     datosId: S.datos.id,
     vigenciaLista: S.datos.vigenciaLista,
@@ -722,40 +729,70 @@ function exportarPDF(snap) {
   const t = r.totales;
   const P = snap.parametros;
   const sc = r.sinCalcular.length;
-  const fecha = new Date();
+  const ahora = new Date();
+  // Fecha del pedido: la que trae (por ejemplo, la de una factura) o la de hoy.
+  const fechaPedido = snap.fecha ? fechaLarga(snap.fecha) : ahora.toLocaleDateString("es-AR");
+  // Productos fuera de la lista de la embotelladora, con un precio cargado a mano (por ejemplo, el de la factura).
+  const extras = snap.extras ?? [];
+  const totExtras = extras.reduce((s, x) => s + x.aPagar, 0);
+  const totalGeneral = t.aPagar + totExtras;
+  const bultos = t.packs + extras.reduce((s, x) => s + x.packs, 0);
   let cont = document.getElementById("impresion");
   if (!cont) {
     cont = document.createElement("section");
     cont.id = "impresion";
     document.body.appendChild(cont);
   }
+  const dato = (k, v) => (v ? `<div><dt>${k}</dt><dd>${esc(v)}</dd></div>` : "");
   cont.innerHTML = `
     <header class="imp-cab">
-      <div>
-        <h1>Pedido ${esc(nombreMes(snap.mes))}${snap.nota ? ` · ${esc(snap.nota)}` : ""}</h1>
-        <p>Lista vigente ${fechaLarga(snap.vigenciaLista)} · ${P.llegaAObjetivos ? "Llegando" : "Sin llegar"} a objetivos · ${fecha.toLocaleString("es-AR", { dateStyle: "short", timeStyle: "short" })}</p>
+      <div class="imp-titulo">
+        <p class="imp-sobre">Pedido a la embotelladora</p>
+        <h1>${snap.cliente ? esc(snap.cliente) : "Pedido"}</h1>
+        ${snap.nota ? `<p class="imp-nota-cab">${esc(snap.nota)}</p>` : ""}
       </div>
-      <div class="imp-total"><span>Total a pagar</span><strong>${$(t.aPagar)}</strong><small>${num(t.packs)} bultos</small></div>
+      <div class="imp-total"><span>Total a pagar</span><strong>${$(totalGeneral)}</strong><small>${num(bultos)} bultos</small></div>
     </header>
+    <dl class="imp-datos">
+      ${dato("Cliente", snap.cliente || "—")}
+      ${dato("Fecha", fechaPedido)}
+      ${dato("Precios", `Lista ${fechaLarga(snap.vigenciaLista)} · acciones ${nombreMes(snap.mes)}`)}
+      ${dato("Objetivos", P.llegaAObjetivos ? `Llega (${pct(P.extraObjetivos)} extra)` : "No llega")}
+    </dl>
     <table class="imp-tabla">
-      <thead><tr><th>Código</th><th>Producto</th><th>Acción</th><th class="n">Bultos</th><th class="n">Dto. ${pct(P.descuentoLista ?? 0)}</th><th class="n">Dto. ${pct(P.extraObjetivos ?? 0)}</th><th class="n">Dto. acción</th><th class="n">Dto. total</th><th class="n">Precio final por bulto</th><th class="n">A pagar</th></tr></thead>
+      <thead><tr><th>Código</th><th>Producto</th><th>Acción</th><th class="n">Bultos</th><th class="n">Dto. ${pct(P.descuentoLista ?? 0)}</th><th class="n">Dto. ${pct(P.extraObjetivos ?? 0)}</th><th class="n">Dto. acción</th><th class="n">Dto. total</th><th class="n">Precio final x bulto</th><th class="n">A pagar</th></tr></thead>
       <tbody>${r.detalle
         .map(
-          (d) => `<tr${d.resultado.ok ? "" : ' class="imp-sin"'}><td>${d.producto.codigo ?? "—"}</td><td>${esc(d.producto.descripcion ?? d.producto.ean)}</td><td>${esc(etiquetaAccion(d.accion))}</td><td class="n">${num(d.packs)}</td>
-          ${d.resultado.ok ? `${filaDto(desgloseDto(d.resultado, P))}<td class="n">${$(d.resultado.precioPack)}</td><td class="n">${$(d.resultado.aPagar)}</td>` : `<td colspan="6" class="n">${esc(d.resultado.motivo)}: no entra en el total</td>`}</tr>`
+          (d) => `<tr${d.resultado.ok ? "" : ' class="imp-sin"'}><td class="cod">${d.producto.codigo ?? "—"}</td><td>${esc(d.producto.descripcion ?? d.producto.ean)}</td><td class="acc">${esc(etiquetaAccion(d.accion))}</td><td class="n">${num(d.packs)}</td>
+          ${d.resultado.ok ? `${filaDto(desgloseDto(d.resultado, P))}<td class="n">${$(d.resultado.precioPack)}</td><td class="n fuerte">${$(d.resultado.aPagar)}</td>` : `<td colspan="6" class="n">${esc(d.resultado.motivo)}: no entra en el total</td>`}</tr>`
         )
         .join("")}</tbody>
     </table>
-    <dl class="imp-desglose">
-      <div><dt>A lista</dt><dd>${$(t.compraLista)}</dd></div>
-      <div><dt>Descuento ${pct(P.descuentoLista)}</dt><dd>− ${$(t.descuentoLista)}</dd></div>
-      <div><dt>Extra ${pct(P.extraObjetivos)} objetivos</dt><dd>${P.llegaAObjetivos ? `− ${$(t.extraObjetivos)}` : "No aplica"}</dd></div>
-      <div><dt>Reconocido por la embotelladora</dt><dd>− ${$(t.reconoceEmbotelladora)}</dd></div>
-      <div class="imp-final"><dt>Total a pagar</dt><dd>${$(t.aPagar)}</dd></div>
-    </dl>
-    ${sc ? `<p class="imp-nota">${sc} ${sc === 1 ? "línea sin calcular no está incluida" : "líneas sin calcular no están incluidas"} en el total.</p>` : ""}`;
+    ${
+      extras.length
+        ? `<h2 class="imp-sub">Fuera de la lista de la embotelladora · ${esc(snap.extrasNota ?? "precio cargado a mano")}</h2>
+    <table class="imp-tabla imp-extras">
+      <thead><tr><th>Código</th><th>Producto</th><th class="n">Bultos</th><th class="n">Precio x bulto</th><th class="n">A pagar</th></tr></thead>
+      <tbody>${extras.map((x) => `<tr><td class="cod">${esc(x.codigo ?? "—")}</td><td>${esc(x.descripcion)}</td><td class="n">${num(x.packs)}</td><td class="n">${$(x.precioPack)}</td><td class="n fuerte">${$(x.aPagar)}</td></tr>`).join("")}</tbody>
+    </table>`
+        : ""
+    }
+    <div class="imp-pie">
+      <div class="imp-notas">
+        ${sc ? `<p>${sc} ${sc === 1 ? "línea sin calcular no está incluida" : "líneas sin calcular no están incluidas"} en el total.</p>` : ""}
+        <p>Generado el ${ahora.toLocaleString("es-AR", { dateStyle: "short", timeStyle: "short" })}.</p>
+      </div>
+      <dl class="imp-desglose">
+        <div><dt>A lista</dt><dd>${$(t.compraLista)}</dd></div>
+        <div><dt>Descuento ${pct(P.descuentoLista)}</dt><dd>− ${$(t.descuentoLista)}</dd></div>
+        <div><dt>Extra ${pct(P.extraObjetivos)} objetivos</dt><dd>${P.llegaAObjetivos ? `− ${$(t.extraObjetivos)}` : "No aplica"}</dd></div>
+        <div><dt>Reconocido por la embotelladora</dt><dd>− ${$(t.reconoceEmbotelladora)}</dd></div>
+        ${extras.length ? `<div class="imp-parcial"><dt>Productos de la lista</dt><dd>${$(t.aPagar)}</dd></div><div><dt>Fuera de la lista</dt><dd>${$(totExtras)}</dd></div>` : ""}
+        <div class="imp-final"><dt>Total a pagar</dt><dd>${$(totalGeneral)}</dd></div>
+      </dl>
+    </div>`;
   const titulo = document.title;
-  document.title = `pedido-${snap.mes}-${fecha.toISOString().slice(0, 10)}`;
+  document.title = `pedido-${snap.cliente ? snap.cliente.toLowerCase().replace(/[^a-z0-9]+/g, "-") + "-" : ""}${snap.fecha ?? ahora.toISOString().slice(0, 10)}`;
   const restaurar = () => {
     document.title = titulo;
     window.removeEventListener("afterprint", restaurar);

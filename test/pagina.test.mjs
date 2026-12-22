@@ -164,7 +164,7 @@ test("exportar a PDF: reporte con precio final por bulto, sin costo por unidad",
   assert.equal(await page.evaluate(() => window.__impresiones), 1);
   const rep = page.locator("#impresion");
   const texto = limpio(await rep.innerText().catch(() => "")) || limpio(await rep.evaluate((el) => el.textContent));
-  for (const t of ["Precio final por bulto", TOTAL, $(casos.lineas[0].esperado.precioPack), "Sin costo en lista: no entra en el total"]) assert.ok(texto.includes(t), `falta ${t}`);
+  for (const t of ["Precio final x bulto", TOTAL, $(casos.lineas[0].esperado.precioPack), "Sin costo en lista: no entra en el total"]) assert.ok(texto.includes(t), `falta ${t}`);
   assert.ok(!texto.includes($(casos.lineas[0].esperado.costoUnidad)));
   // Se genera un PDF real con el estilo de impresión (solo el reporte).
   await page.emulateMedia({ media: "print" });
