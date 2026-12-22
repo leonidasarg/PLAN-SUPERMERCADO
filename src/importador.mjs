@@ -55,11 +55,52 @@ export function hojaAFilas(XLSX, hoja) {
   return { filas, combinadas: hoja["!merges"] || [] };
 }
 
+export function abrirLibro(XLSX, datos) {
+  return XLSX.read(datos, { type: datos instanceof ArrayBuffer ? "array" : "buffer", cellDates: false });
+}
+
 export function leerLibro(XLSX, datos, nombreHoja) {
-  const libro = XLSX.read(datos, { type: datos instanceof ArrayBuffer ? "array" : "buffer", cellDates: false });
+  const libro = abrirLibro(XLSX, datos);
   const hoja = libro.Sheets[nombreHoja];
   if (!hoja) throw new Error(`No encontré la hoja "${nombreHoja}". Hojas del archivo: ${libro.SheetNames.join(", ")}`);
   return hojaAFilas(XLSX, hoja);
+}
+
+const COLUMNAS_ACCIONES = {
+  periodo: "tipo",
+  region: "region",
+  desde: "desde",
+  hasta: "hasta",
+  ean: "codigo ean",
+  marca: "detalle marca",
+  tamanoMl: "tamano",
+  descripcion: "descripcion",
+  dinamica: "dinamica",
+  descuento: "descuento",
+  sugerido: "sugerido",
+  // Calculadora de la embotelladora (solo para controlar)
+  neto: "costos neto",
+  netoUnidad: "unidad",
+  reconoce: "%reconoc",
+};
+const clave = (v) => (texto(v) ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+
+/**
+ * Busca la hoja de acciones por sus encabezados: el nombre de la hoja y el
+ * orden de las columnas cambian de un mes a otro.
+ */
+export function leerAcciones(XLSX, datos) {
+  const libro = abrirLibro(XLSX, datos);
+  for (const nombre of libro.SheetNames) {
+    const { filas, combinadas } = hojaAFilas(XLSX, libro.Sheets[nombre]);
+    for (let i = 0; i < Math.min(filas.length, 10); i++) {
+      const titulos = (filas[i] ?? []).map(clave);
+      if (!["codigo ean", "descuento", "tipo"].every((t) => titulos.includes(t))) continue;
+      const col = Object.fromEntries(Object.entries(COLUMNAS_ACCIONES).map(([k, t]) => [k, titulos.indexOf(t)]));
+      return { filas, combinadas, filaTitulos: i, col };
+    }
+  }
+  throw new Error(`No encontré las acciones: ninguna hoja tiene las columnas Tipo, Código EAN y Descuento. Hojas del archivo: ${libro.SheetNames.join(", ")}`);
 }
 
 /** Lista de precios, hoja ARCA: encabezados en la fila 6, datos desde la 7. */
@@ -80,49 +121,103 @@ export function importarLista({ filas }) {
       tamanoMl: numero(f[8]),
       unidadesPorPack: entero(f[10]),
       listaPorPack: numero(f[15]),
+      netoPorPack: numero(f[11]),
       sugeridoLista: numero(f[20]),
     });
   }
   return { vigencia, filasProductos };
 }
 
-/** Acciones, hoja Hoja1: encabezados en la fila 1. */
-export function importarAcciones({ filas, combinadas = [] }) {
+/** Acciones: recibe lo que devuelve leerAcciones (filas y posición de cada columna). */
+export function importarAcciones({ filas, combinadas = [], filaTitulos, col }) {
   const filasAcciones = [];
-  // Celdas combinadas en Dinámica (columna I): el texto queda solo en la primera fila.
+  const v = (f, k) => (col[k] < 0 ? null : f[col[k]]);
+  // Celdas combinadas en Dinámica: el texto queda solo en la primera fila.
+  const cd = col.dinamica;
   const combinadasDinamica = combinadas
-    .filter((m) => m.s.c <= 8 && m.e.c >= 8 && m.e.r > m.s.r)
-    .map((m) => ({ desde: m.s.r + 1, hasta: m.e.r + 1, texto: texto(filas[m.s.r]?.[8]) }));
-  for (let i = 1; i < filas.length; i++) {
+    .filter((m) => cd >= 0 && m.s.c <= cd && m.e.c >= cd && m.e.r > m.s.r)
+    .map((m) => ({ desde: m.s.r + 1, hasta: m.e.r + 1, texto: texto(filas[m.s.r]?.[cd]) }));
+  for (let i = filaTitulos + 1; i < filas.length; i++) {
     const f = filas[i] || [];
-    const ean = normalizarEan(f[4]);
+    const ean = normalizarEan(v(f, "ean"));
     if (!ean) continue;
-    const j = numero(f[9]);
-    const descuento = j == null ? null : redondear(Math.abs(j), 10); // J viene negativo: −0,25
-    const din = typeof f[8] === "string" ? texto(f[8]) : null; // vacía o número → se arma desde J
+    const j = numero(v(f, "descuento"));
+    const descuento = j == null ? null : redondear(Math.abs(j), 10); // viene negativo: −0,25
+    const din = typeof v(f, "dinamica") === "string" ? texto(v(f, "dinamica")) : null; // vacía o número → se arma desde el descuento
+    const region = texto(v(f, "region"));
     filasAcciones.push({
       fila: i + 1,
-      periodo: texto(f[0]),
-      region: texto(f[1]),
-      desde: fechaISO(f[2]),
-      hasta: fechaISO(f[3]),
+      periodo: texto(v(f, "periodo")),
+      region: region && /^noa$/i.test(region) ? "NOA" : region,
+      desde: fechaISO(v(f, "desde")),
+      hasta: fechaISO(v(f, "hasta")),
       ean,
-      marca: texto(f[5]),
-      tamanoMl: numero(f[6]),
-      descripcion: texto(f[7]),
+      marca: texto(v(f, "marca")),
+      tamanoMl: numero(v(f, "tamanoMl")),
+      descripcion: texto(v(f, "descripcion")),
       dinamica: din ?? (descuento == null ? null : `${Math.round(descuento * 100)}% Dcto`),
       descuento,
-      sugerido: numero(f[10]),
+      sugerido: numero(v(f, "sugerido")),
+      neto: numero(v(f, "neto")),
+      netoUnidad: numero(v(f, "netoUnidad")),
+      reconoce: numero(v(f, "reconoce")),
     });
   }
   return { filasAcciones, combinadasDinamica };
 }
 
 /**
+ * Si una acción trae fechas distintas a las del resto de su período, usa las
+ * del período y lo informa.
+ */
+function corregirFechas(filasAcciones) {
+  const cuenta = new Map();
+  for (const f of filasAcciones) {
+    const m = cuenta.get(f.periodo) ?? cuenta.set(f.periodo, new Map()).get(f.periodo);
+    const k = `${f.desde}|${f.hasta}`;
+    m.set(k, (m.get(k) ?? 0) + 1);
+  }
+  const corregidas = [];
+  for (const f of filasAcciones) {
+    const m = cuenta.get(f.periodo);
+    const total = [...m.values()].reduce((a, b) => a + b, 0);
+    const [k, n] = [...m.entries()].sort((a, b) => b[1] - a[1])[0];
+    if (`${f.desde}|${f.hasta}` === k || n / total < 0.8 || k.includes("null")) continue;
+    const [desde, hasta] = k.split("|");
+    corregidas.push({ ...f, nuevoDesde: desde, nuevoHasta: hasta });
+    Object.assign(f, { desde, hasta });
+  }
+  return corregidas;
+}
+
+/**
+ * Control contra la calculadora de la embotelladora: 1 bulto acá tiene que dar
+ * la misma nota de crédito neta que cargar sus unidades allá.
+ */
+export function controlarCalculadora({ filasAcciones, porEan, categoriaPorMarca, reconocimiento }) {
+  const r = { controladas: 0, coinciden: 0, divideMal: [], otroPorcentaje: [] };
+  for (const f of filasAcciones) {
+    const p = porEan.get(f.ean);
+    if (!(f.neto > 0) || !(f.netoUnidad > 0) || f.reconoce == null || p?.unidadesPorPack == null) continue;
+    const unidades = (p.duplicadoDe ? porEan.get(p.duplicadoDe) : p).unidadesPorPack;
+    const divisor = Math.round(f.neto / f.netoUnidad);
+    const nuestro = reconocimiento?.[categoriaPorMarca[p.marca]];
+    r.controladas++;
+    const que = `${f.periodo} · ${p.codigo ?? f.ean} · ${p.descripcion}`;
+    if (divisor !== unidades) r.divideMal.push(`${que}: divide por ${divisor} y el bulto trae ${unidades}`);
+    else if (nuestro == null || Math.abs(nuestro - f.reconoce) > 1e-9) r.otroPorcentaje.push(`${que}: ${Math.round(f.reconoce * 100)}% en la calculadora, ${nuestro == null ? "sin definir" : `${Math.round(nuestro * 100)}%`} en Parámetros`);
+    else r.coinciden++;
+  }
+  return r;
+}
+
+/**
  * Cruza lista y acciones por EAN y arma los datos del mes, con avisos para
  * revisar antes de confirmar.
  */
-export function armarDatos({ lista, acciones, categoriaPorMarca }) {
+export function armarDatos({ lista, acciones, categoriaPorMarca, reconocimiento, previos = [] }) {
+  const fechasCorregidas = corregirFechas(acciones.filasAcciones);
+  const previoPorEan = new Map(previos.map((p) => [p.ean, p]));
   const avisos = [];
   const productos = [];
   const porEan = new Map();
@@ -143,8 +238,10 @@ export function armarDatos({ lista, acciones, categoriaPorMarca }) {
       tamanoMl: f.tamanoMl,
       unidadesPorPack: f.unidadesPorPack,
       listaPorPack: f.listaPorPack == null ? null : redondear(f.listaPorPack, 6),
+      netoPorPack: f.netoPorPack == null ? null : redondear(f.netoPorPack, 6),
       sugeridoLista: f.sugeridoLista,
       duplicadoDe: null,
+      costoEstimado: false,
     };
     porEan.set(p.ean, p);
     productos.push(p);
@@ -173,6 +270,7 @@ export function armarDatos({ lista, acciones, categoriaPorMarca }) {
   const accionesOut = [];
   const ids = new Set();
   const sinPrecio = new Map();
+  const estimados = new Map();
   const descuentoRaro = [];
   for (const f of acciones.filasAcciones) {
     let p = porEan.get(f.ean);
@@ -187,9 +285,26 @@ export function armarDatos({ lista, acciones, categoriaPorMarca }) {
         tamanoMl: f.tamanoMl,
         unidadesPorPack: null,
         listaPorPack: null,
+        netoPorPack: f.neto == null ? null : redondear(f.neto, 6),
         sugeridoLista: null,
         duplicadoDe: null,
+        costoEstimado: false,
       };
+      // No está en la lista (por ejemplo, las cervezas): si ya tenía un costo
+      // cargado, se conserva, ajustado por lo que cambió su costo neto.
+      const previo = previoPorEan.get(f.ean);
+      if (previo?.listaPorPack != null) {
+        const ajuste = p.netoPorPack > 0 && previo.netoPorPack > 0 ? p.netoPorPack / previo.netoPorPack : 1;
+        p = {
+          ...previo,
+          categoria: categoriaPorMarca[previo.marca] ?? null,
+          listaPorPack: redondear(previo.listaPorPack * ajuste, 6),
+          netoPorPack: p.netoPorPack ?? previo.netoPorPack ?? null,
+          duplicadoDe: null,
+          costoEstimado: true,
+        };
+        estimados.set(p.ean, p);
+      }
       porEan.set(p.ean, p);
       productos.push(p);
     }
@@ -220,6 +335,26 @@ export function armarDatos({ lista, acciones, categoriaPorMarca }) {
       texto: `${sinPrecio.size} productos tienen acciones pero no figuran en la lista de precios. Se van a mostrar como "Sin costo en lista" y quedan fuera del total.`,
       items: [...sinPrecio.values()].map((p) => `${p.ean} · ${p.descripcion}`),
     });
+  if (estimados.size)
+    avisos.push({
+      tipo: "costoEstimado",
+      nivel: "info",
+      texto: `${estimados.size} productos no figuran en la lista de precios. Se usa el costo estimado que ya estaba cargado.`,
+      items: [...estimados.values()].map((p) => `${p.ean} · ${p.descripcion}`),
+    });
+  if (fechasCorregidas.length)
+    avisos.push({
+      tipo: "fechasCorregidas",
+      nivel: "alerta",
+      texto: `${fechasCorregidas.length === 1 ? "1 acción trae" : `${fechasCorregidas.length} acciones traen`} fechas distintas a las de su período. Se usan las del período.`,
+      items: fechasCorregidas.map((f) => `Fila ${f.fila} · ${f.periodo} · ${f.descripcion}: decía ${f.desde} al ${f.hasta}, queda ${f.nuevoDesde} al ${f.nuevoHasta}`),
+    });
+  const control = controlarCalculadora({ filasAcciones: acciones.filasAcciones, porEan, categoriaPorMarca, reconocimiento });
+  if (control.controladas) {
+    avisos.push({ tipo: "control", nivel: "info", texto: `Control contra la calculadora de la embotelladora: ${control.coinciden} de ${control.controladas} acciones dan lo mismo (1 bulto acá = sus unidades allá).` });
+    if (control.divideMal.length) avisos.push({ tipo: "controlDivide", nivel: "alerta", texto: `${control.divideMal.length} acciones no coinciden porque la calculadora divide mal las unidades del bulto. Acá se usan las de la lista.`, items: control.divideMal });
+    if (control.otroPorcentaje.length) avisos.push({ tipo: "controlPorcentaje", nivel: "alerta", texto: `${control.otroPorcentaje.length} acciones no coinciden porque la calculadora usa otro % de reconocimiento. Acá se usa el de Parámetros.`, items: control.otroPorcentaje });
+  }
   const marcasSinCategoria = [...new Set(productos.filter((p) => p.categoria == null).map((p) => p.marca ?? "(sin marca)"))];
   if (marcasSinCategoria.length)
     avisos.push({
@@ -246,7 +381,7 @@ export function armarDatos({ lista, acciones, categoriaPorMarca }) {
     avisos.push({
       tipo: "descuentoRaro",
       nivel: "alerta",
-      texto: `${descuentoRaro.length} acciones tienen un descuento vacío o fuera de rango en la columna J.`,
+      texto: `${descuentoRaro.length} acciones tienen un descuento vacío o fuera de rango.`,
       items: descuentoRaro.map((f) => `Fila ${f.fila} · ${f.periodo} · ${f.descripcion}: ${f.descuento}`),
     });
 
@@ -254,7 +389,7 @@ export function armarDatos({ lista, acciones, categoriaPorMarca }) {
     avisos.push({
       tipo: "celdaCombinada",
       nivel: "info",
-      texto: `Dinámica combinada en las filas ${c.desde} a ${c.hasta}: "${c.texto}". Las filas siguientes a la primera muestran el descuento de la columna J.`,
+      texto: `Dinámica combinada en las filas ${c.desde} a ${c.hasta}: "${c.texto}". Las filas siguientes a la primera muestran el descuento.`,
     });
 
   const meses = [...new Set(accionesOut.map((a) => a.desde?.slice(0, 7)).filter(Boolean))].sort();
@@ -274,6 +409,7 @@ export function armarDatos({ lista, acciones, categoriaPorMarca }) {
       acciones: accionesOut,
     },
     avisos,
+    control,
     resumen: {
       productosLista: lista.filasProductos.length - repetidosLista.length,
       productosSinPrecio: sinPrecio.size,
@@ -284,10 +420,10 @@ export function armarDatos({ lista, acciones, categoriaPorMarca }) {
 }
 
 /** Todo junto, a partir de los dos archivos. */
-export function importarExcel(XLSX, { archivoLista, archivoAcciones, categoriaPorMarca }) {
+export function importarExcel(XLSX, { archivoLista, archivoAcciones, categoriaPorMarca, reconocimiento, previos }) {
   const lista = importarLista(leerLibro(XLSX, archivoLista, "ARCA"));
-  const acciones = importarAcciones(leerLibro(XLSX, archivoAcciones, "Hoja1"));
+  const acciones = importarAcciones(leerAcciones(XLSX, archivoAcciones));
   if (!lista.filasProductos.length) throw new Error("La lista de precios no tiene productos desde la fila 7 de la hoja ARCA.");
-  if (!acciones.filasAcciones.length) throw new Error("El archivo de acciones no tiene filas en la hoja Hoja1.");
-  return armarDatos({ lista, acciones, categoriaPorMarca });
+  if (!acciones.filasAcciones.length) throw new Error("El archivo de acciones no tiene filas con EAN.");
+  return armarDatos({ lista, acciones, categoriaPorMarca, reconocimiento, previos });
 }

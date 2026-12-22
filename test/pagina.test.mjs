@@ -20,7 +20,11 @@ const base = json("datos/parametros.json");
 const $ = (n) => new Intl.NumberFormat("es-AR", { style: "currency", currency: "ARS", maximumFractionDigits: 0 }).format(n).replace(/\s/g, " ");
 const pct = (x) => `${new Intl.NumberFormat("es-AR", { maximumFractionDigits: 1 }).format(x * 100)}%`;
 const TOTAL = $(casos.pedido.totales.aPagar);
-const PACKS = String(casos.pedido.totales.packs);
+const LINEAS = casos.pedido.lineas.length;
+const MES = json("datos/acciones.json").map((a) => a.desde).sort()[0].slice(0, 7);
+const XLS_LISTA = "fuentes/LDP_REGIONALES_NOA_301126.xlsx";
+const XLS_ACCIONES = "fuentes/calculadora_DICIEMBRE_delfin.xlsx";
+const PACKS = new Intl.NumberFormat("es-AR").format(casos.pedido.totales.packs);
 
 let browser, context, page;
 const errores = [];
@@ -75,14 +79,14 @@ async function cargarLinea({ ean, accionId, packs }) {
   await hoja.waitFor({ state: "hidden" });
 }
 
-test("pedido de prueba cargado desde el celular: total, packs y línea sin calcular", async () => {
+test("pedido de prueba cargado desde el celular: total y packs", async () => {
   for (const l of casos.pedido.lineas) await cargarLinea(l);
-  assert.equal(await page.locator(".linea").count(), 7);
+  assert.equal(await page.locator(".linea").count(), LINEAS);
   assert.equal(limpio(await textoTotal()), TOTAL);
   assert.equal(await page.locator("#total-packs").innerText(), PACKS);
-  assert.match(await page.locator("#sin-calcular").innerText(), /^1 línea sin calcular/);
-  assert.match(await page.locator(".linea.sin-calcular").innerText(), /Sin costo en lista/);
-  // Primera línea (Coca-Cola 3 L FDS1): precio final por bulto, descuento y a pagar; sin costo por unidad.
+  assert.equal(await page.locator(".linea.sin-calcular").count(), casos.pedido.sinCalcular);
+  assert.equal(await page.locator(".linea .estimado").count(), casos.pedido.lineas.filter((l) => productos.get(l.ean).costoEstimado).length);
+  // Primera línea (Coca-Cola 3 L, FDS2): precio final por bulto, descuento y a pagar; sin costo por unidad.
   const e = casos.lineas[0].esperado;
   const coca = limpio(await page.locator(".linea").first().innerText());
   for (const t of [String(productos.get(casos.lineas[0].ean).codigo), $(e.precioPack), pct(e.descuentoTotal), $(e.aPagar)]) assert.ok(coca.includes(t), `falta ${t} en: ${coca}`);
@@ -109,7 +113,7 @@ test("interruptor de objetivos y desglose", async () => {
 test("el pedido no se pierde al recargar", async () => {
   await page.reload();
   assert.equal(limpio(await textoTotal()), TOTAL);
-  assert.equal(await page.locator(".linea").count(), 7);
+  assert.equal(await page.locator(".linea").count(), LINEAS);
 });
 
 test("no hay scroll horizontal en el celular", async () => {
@@ -133,11 +137,11 @@ test("exportar a Excel", async () => {
   const filas = XLSX.utils.sheet_to_json(XLSX.read(readFileSync(await descarga.path())).Sheets.Pedido, { header: 1, defval: "" });
   const cab = filas[3];
   assert.deepEqual(cab.slice(0, 3), ["Código", "EAN", "Producto"]);
-  for (const c of ["Bultos Sin acción", "Bultos Mensual", "Bultos FDS1", "Total bultos", "A pagar"]) assert.ok(cab.includes(c), c);
+  for (const c of ["Bultos Sin acción", "Bultos FDS1", "Bultos FDS2", "Total bultos", "A pagar"]) assert.ok(cab.includes(c), c);
   const coca = filas.find((f) => f[0] === productos.get(casos.lineas[0].ean).codigo);
   assert.equal(coca[cab.indexOf("Bultos Sin acción")], 10);
-  assert.equal(coca[cab.indexOf("Bultos FDS1")], 10);
-  assert.equal(coca[cab.indexOf("Total bultos")], 20);
+  assert.equal(coca[cab.indexOf("Bultos FDS2")], 1);
+  assert.equal(coca[cab.indexOf("Total bultos")], 11);
   assert.equal(typeof coca[1], "string");
   const total = filas.find((f) => f[2] === "TOTAL");
   const sinCosto = casos.pedido.lineas.filter((l) => productos.get(l.ean).listaPorPack == null).reduce((s, l) => s + l.packs, 0);
@@ -147,7 +151,7 @@ test("exportar a Excel", async () => {
   const det = XLSX.utils.sheet_to_json(XLSX.read(readFileSync(await descarga.path())).Sheets.Detalle, { header: 1, defval: "" });
   const dc = det[0];
   const e = casos.lineas[0].esperado;
-  const l1 = det.find((f) => f[1] === casos.lineas[0].ean && f[3].startsWith("FDS1"));
+  const l1 = det.find((f) => f[1] === casos.lineas[0].ean && f[3].startsWith("FDS2"));
   assert.equal(det.length - 1, casos.pedido.lineas.length);
   assert.equal(l1[dc.indexOf(`Dto. ${pct(base.descuentoLista)}`)], base.descuentoLista);
   assert.equal(l1[dc.indexOf(`Dto. ${pct(base.extraObjetivos)} objetivos`)], base.extraObjetivos);
@@ -164,7 +168,7 @@ test("exportar a PDF: reporte con precio final por bulto, sin costo por unidad",
   assert.equal(await page.evaluate(() => window.__impresiones), 1);
   const rep = page.locator("#impresion");
   const texto = limpio(await rep.innerText().catch(() => "")) || limpio(await rep.evaluate((el) => el.textContent));
-  for (const t of ["Precio final x bulto", TOTAL, $(casos.lineas[0].esperado.precioPack), "Sin costo en lista: no entra en el total"]) assert.ok(texto.includes(t), `falta ${t}`);
+  for (const t of ["Precio final x bulto", TOTAL, $(casos.lineas[0].esperado.precioPack), "(costo estimado)"]) assert.ok(texto.includes(t), `falta ${t}`);
   assert.ok(!texto.includes($(casos.lineas[0].esperado.costoUnidad)));
   // Se genera un PDF real con el estilo de impresión (solo el reporte).
   await page.emulateMedia({ media: "print" });
@@ -185,7 +189,7 @@ test("guardar en historial y empezar uno nuevo", async () => {
   await page.click("[data-tab=historial]");
   const item = limpio(await page.locator(".hist-item").first().innerText());
   assert.ok(item.includes("Pedido de prueba") && item.includes(TOTAL), item);
-  assert.match(await page.locator(".hist-mes h2").first().innerText(), /noviembre 2026/i);
+  assert.match(await page.locator(".hist-mes h2").first().innerText(), /diciembre 2026/i);
   // El pedido guardado conserva los descuentos de cada línea.
   await page.locator(".hist-item").first().locator("[data-hb=ver]").click();
   const tabla = limpio(await page.locator(".hist-item").first().locator("table").textContent());
@@ -196,12 +200,17 @@ test("actualización mensual: subir los dos Excel, revisar y confirmar", async (
   await page.click("[data-tab=pedido]");
   await cargarLinea({ ean: "7790895006418", accionId: null, packs: 2 });
   await page.click("[data-tab=actualizacion]");
-  await page.setInputFiles("#f-lista", ruta("fuentes/LDP_REGIONALES_NOA_301126.xlsx"));
-  await page.setInputFiles("#f-acciones", ruta("fuentes/EAN_ACCIONES_NOA_11-2026.xlsx"));
+  await page.setInputFiles("#f-lista", ruta(XLS_LISTA));
+  await page.setInputFiles("#f-acciones", ruta(XLS_ACCIONES));
+  // El botón principal tiene que leerse: texto y fondo de distinto color.
+  const [texto, fondo] = await page.locator("[data-u=leer]").evaluate((b) => [getComputedStyle(b).color, getComputedStyle(b).backgroundColor]);
+  assert.notEqual(texto, fondo);
   await page.click("[data-u=leer]");
   const rev = limpio(await page.locator(".revision").innerText());
-  assert.match(rev, /19 productos tienen acciones pero no figuran/);
+  assert.match(rev, /17 productos no figuran en la lista de precios\. Se usa el costo estimado/);
   assert.match(rev, /6 productos figuran con dos EAN/);
+  assert.match(rev, /198 de 255 acciones dan lo mismo/);
+  assert.match(rev, /1 acción trae fechas distintas/);
   assert.match(rev, /pedido en curso/);
   await page.click("[data-u=confirmar]");
   assert.equal(await page.locator(".linea").count(), 0, "el pedido en curso pasa al historial");
@@ -209,6 +218,46 @@ test("actualización mensual: subir los dos Excel, revisar y confirmar", async (
   assert.deepEqual(datos.productos, json("datos/productos.json"));
   assert.deepEqual(datos.acciones, json("datos/acciones.json"));
   assert.equal(await page.evaluate(() => window.calculadora.estado.historial.length), 2);
+});
+
+test("1 bulto muestra la misma nota de crédito que sus unidades en la calculadora", async () => {
+  const v = json("datos/verificacion-calculadora.json").find((x) => x.accionId === casos.lineas[0].accionId);
+  await page.fill("#buscar", String(productos.get(casos.lineas[0].ean).codigo));
+  await page.press("#buscar", "Enter");
+  await page.locator(`#elegir input[name="accion"][value="${v.accionId}"]`).check();
+  const nc = new Intl.NumberFormat("es-AR", { style: "currency", currency: "ARS" }).format(v.ncCalculadora);
+  assert.ok(limpio(await page.locator("#hoja-total").innerText()).includes(limpio(nc)));
+  await page.click("#elegir [data-cerrar]");
+});
+
+test("un navegador con el mes anterior pasa solo al nuevo y conserva el pedido en el historial", async () => {
+  const ctx = await browser.newContext({ ...devices["iPhone 13"] });
+  const p = await ctx.newPage();
+  const url = "file://" + ruta("dist/calculadora-pedidos.html");
+  await p.goto(url);
+  await p.evaluate(() => {
+    const S = structuredClone(window.calculadora.estado);
+    const e = S.datos.productos.find((x) => x.listaPorPack && !x.duplicadoDe);
+    S.datos = { ...S.datos, id: "2026-11|2026-11-30", mes: "2026-11", acciones: [], productos: [{ ...e, listaPorPack: 1000 }] };
+    S.parametros.reconocimiento.Cervezas = null;
+    S.parametros.descuentoLista = 0.07;
+    const pedido = { id: "viejo", datosId: S.datos.id, mes: "2026-11", creado: new Date().toISOString(), lineas: [{ id: "l1", ean: e.ean, accionId: null, packs: 2 }] };
+    for (const [k, v] of Object.entries({ datos: S.datos, parametros: S.parametros, pedido, historial: [] })) localStorage.setItem(`calcped.v1.${k}`, JSON.stringify(v));
+    localStorage.removeItem("calcped.v1.version");
+  });
+  await p.reload();
+  const S = await p.evaluate(() => window.calculadora.estado);
+  assert.equal(S.datos.mes, MES);
+  assert.equal(S.pedido.lineas.length, 0);
+  assert.equal(S.historial.length, 1);
+  assert.equal(S.historial[0].mes, "2026-11");
+  assert.equal(S.historial[0].lineas[0].producto.listaPorPack, 1000);
+  assert.equal(S.historial[0].parametros.reconocimiento.Cervezas, null);
+  assert.equal(S.parametros.descuentoLista, 0.07, "no pisa lo que cambió el usuario");
+  assert.equal(S.parametros.reconocimiento.Cervezas, base.reconocimiento.Cervezas);
+  await p.reload();
+  assert.equal(await p.evaluate(() => window.calculadora.estado.historial.length), 1);
+  await ctx.close();
 });
 
 test("sin errores de JavaScript", () => assert.deepEqual(errores, []));
@@ -242,8 +291,8 @@ test("versión para Vercel: sin datos adentro; primer uso con parámetros e impo
 
   // Importación + categoría de cada marca nueva
   await p.click("[data-tab=actualizacion]");
-  await p.setInputFiles("#f-lista", ruta("fuentes/LDP_REGIONALES_NOA_301126.xlsx"));
-  await p.setInputFiles("#f-acciones", ruta("fuentes/EAN_ACCIONES_NOA_11-2026.xlsx"));
+  await p.setInputFiles("#f-lista", ruta(XLS_LISTA));
+  await p.setInputFiles("#f-acciones", ruta(XLS_ACCIONES));
   await p.click("[data-u=leer]");
   assert.match(await p.locator(".revision").innerText(), /marcas nuevas sin categoría/);
   for (const [marca, cat] of Object.entries(base.categoriaPorMarca)) {
@@ -252,9 +301,12 @@ test("versión para Vercel: sin datos adentro; primer uso con parámetros e impo
   }
   await p.click("[data-u=confirmar]");
   const est = await p.evaluate(() => window.calculadora.estado);
-  assert.deepEqual(est.datos.productos, json("datos/productos.json"));
+  const enLista = (ps) => ps.filter((x) => x.listaPorPack != null && !x.costoEstimado);
+  assert.deepEqual(enLista(est.datos.productos), enLista([...productos.values()]));
   assert.deepEqual(est.datos.acciones, json("datos/acciones.json"));
-  assert.deepEqual(est.parametros.categoriaPorMarca, base.categoriaPorMarca);
+  // Las marcas que no están en la lista (cervezas) no vienen en este Excel.
+  const enListaMarcas = new Set(enLista([...productos.values()]).map((x) => x.marca));
+  assert.deepEqual(est.parametros.categoriaPorMarca, Object.fromEntries(Object.entries(base.categoriaPorMarca).filter(([m]) => enListaMarcas.has(m))));
 
   // Pedido de prueba
   await p.evaluate((ls) => {
@@ -263,10 +315,12 @@ test("versión para Vercel: sin datos adentro; primer uso con parámetros e impo
     localStorage.setItem("calcped.v1.pedido", JSON.stringify(S.pedido));
   }, casos.pedido.lineas);
   await p.reload();
-  assert.equal(limpio(await p.locator("#total-a-pagar").innerText()), TOTAL);
+  // Sin datos incluidos, los productos con costo estimado quedan sin costo.
+  const esperado = casos.lineas.filter((c) => !Object.keys(c.parametros).length && !productos.get(c.ean).costoEstimado).reduce((s, c) => s + c.esperado.aPagar, 0);
+  assert.equal(limpio(await p.locator("#total-a-pagar").innerText()), $(esperado));
   await p.click("[data-r=desglose]");
   const [d] = await Promise.all([p.waitForEvent("download"), p.click("[data-r=exportar]")]);
-  assert.match(d.suggestedFilename(), /^pedido-2026-11-.*\.xlsx$/);
+  assert.match(d.suggestedFilename(), /^pedido-2026-12-.*\.xlsx$/);
   assert.deepEqual(errs, []);
   await ctx.close();
 });

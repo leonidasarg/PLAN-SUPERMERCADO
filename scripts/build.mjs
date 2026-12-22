@@ -11,7 +11,7 @@
 //    La librería de Excel se baja de jsDelivr con integridad verificada (SRI).
 import { readFileSync, writeFileSync, mkdirSync, readdirSync, existsSync } from "node:fs";
 import { createHash } from "node:crypto";
-import { gunzipSync } from "node:zlib";
+import { gunzipSync, brotliDecompressSync } from "node:zlib";
 import * as XLSX from "../node_modules/xlsx/xlsx.mjs";
 import { leerLibro, importarLista } from "../src/importador.mjs";
 
@@ -52,11 +52,14 @@ function datosDelMes() {
   return { datos: { id: `${mes}|${vigenciaLista}`, mes, vigenciaLista, importado: null, productos, acciones }, parametros };
 }
 
-/** Datos del mes desde CALCPED_DATOS (JSON comprimido con gzip, en base64). */
+/** Datos del mes desde CALCPED_DATOS (JSON comprimido, en base64; ver empaquetar-datos.mjs). */
 function datosDeEntorno() {
   const v = process.env.CALCPED_DATOS;
   if (!v) return null;
-  const json = gunzipSync(Buffer.from(v, "base64")).toString("utf8"); // gzip verifica CRC: si está dañado, falla
+  const [, control, br] = v.trim().match(/^br:([0-9a-f]{16}):(.+)$/s) ?? [];
+  // El formato anterior era gzip, que verifica CRC solo; brotli no, por eso lleva control.
+  const json = (br ? brotliDecompressSync(Buffer.from(br, "base64")) : gunzipSync(Buffer.from(v, "base64"))).toString("utf8");
+  if (control && createHash("sha256").update(json).digest("hex").slice(0, 16) !== control) throw new Error("CALCPED_DATOS está dañado: no coincide el control.");
   const d = JSON.parse(json);
   console.log(`CALCPED_DATOS: ${d.productos.length} productos, ${d.acciones.length} acciones, mes ${d.mes}, sha256 ${createHash("sha256").update(json).digest("hex")}`);
   return { datos: { id: `${d.mes}|${d.vigenciaLista}`, mes: d.mes, vigenciaLista: d.vigenciaLista, importado: null, productos: d.productos, acciones: d.acciones }, parametros: d.parametros };
@@ -68,7 +71,7 @@ function armar({ web, fabrica }) {
     "/*XLSX*/": web ? "" : xlsx,
     "/*CALCULO*/": sinExport(leer("referencia/calculo.mjs")),
     "/*IMPORTADOR*/": sinExport(leer("src/importador.mjs")),
-    "/*DATOS*/": JSON.stringify(fabrica),
+    "/*DATOS*/": JSON.stringify({ ...fabrica, version: createHash("sha256").update(JSON.stringify(fabrica)).digest("hex").slice(0, 16) }),
     "/*APP*/": leer("src/app.js"),
   };
   let html = leer("src/plantilla.html");

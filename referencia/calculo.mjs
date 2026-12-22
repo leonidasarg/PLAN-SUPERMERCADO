@@ -18,7 +18,7 @@ export function calcularLinea({ producto, accion = null, packs, parametros }) {
   const dAccion = dto > 0 ? dto * pct * (lista - (cascada ? dLista + dObjetivos : 0)) : 0;
   const precioPack = lista - dLista - dObjetivos - dAccion;
 
-  const pvp = accion && precioGondola === "acciones" ? accion.sugerido : producto.sugeridoLista;
+  const pvp = accion?.sugerido != null && precioGondola === "acciones" ? accion.sugerido : producto.sugeridoLista;
   const pvpPromo = pvp * (1 - dto);
   const unidades = packs * producto.unidadesPorPack;
   const aPagar = packs * precioPack;
@@ -34,6 +34,8 @@ export function calcularLinea({ producto, accion = null, packs, parametros }) {
     descuentoListaImporte: packs * dLista,
     extraObjetivosImporte: packs * dObjetivos,
     reconoceEmbotelladora: packs * dAccion,
+    // Neta, sin impuestos: es la que da la calculadora de la embotelladora
+    notaCreditoNeta: packs * dto * (pct ?? 0) * (producto.netoPorPack ?? 0),
     aPagar,
     pvp,
     pvpPromo,
@@ -55,6 +57,7 @@ export function calcularPedido(lineas, parametros) {
     descuentoLista: suma("descuentoListaImporte"),
     extraObjetivos: suma("extraObjetivosImporte"),
     reconoceEmbotelladora: suma("reconoceEmbotelladora"),
+    notaCreditoNeta: suma("notaCreditoNeta"),
     aPagar: suma("aPagar"),
     aCargoDelSuper: suma("aCargoDelSuper"),
     venta: suma("venta"),

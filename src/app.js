@@ -12,6 +12,8 @@ const nf$ = new Intl.NumberFormat("es-AR", { style: "currency", currency: "ARS",
 const nfPct = new Intl.NumberFormat("es-AR", { maximumFractionDigits: 1 });
 const nfNum = new Intl.NumberFormat("es-AR", { maximumFractionDigits: 0 });
 const $ = (n) => nf$.format(n);
+const nf$2 = new Intl.NumberFormat("es-AR", { style: "currency", currency: "ARS" });
+const $2 = (n) => nf$2.format(n);
 const pct = (x) => `${nfPct.format(x * 100)}%`;
 const num = (n) => nfNum.format(n);
 const fechaCorta = (iso) => (iso ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}` : "");
@@ -91,6 +93,35 @@ function indexar() {
   IDX = { porEan, principal, aliases, accionPorId, accionesPorEan, visibles, textoBusqueda };
 }
 indexar();
+adoptarDatosIncluidos();
+
+/**
+ * Si la página se publicó con datos más nuevos que los guardados en este
+ * navegador, los usa. El pedido en curso pasa al historial con sus precios. No
+ * pisa un mes importado a mano ni los parámetros que ya estén definidos.
+ */
+function adoptarDatosIncluidos() {
+  const F = FABRICA.datos;
+  if (!F.productos.length || cargar("version", null) === FABRICA.version) return;
+  const mes = S.datos.mes ?? "";
+  if (F.mes > mes || (F.mes === mes && !S.datos.importado)) {
+    const P = S.parametros;
+    const N = FABRICA.parametros;
+    const previos = copia(P);
+    for (const k of ["descuentoLista", "extraObjetivos"]) P[k] ??= N[k];
+    for (const [c, v] of Object.entries(N.reconocimiento)) P.reconocimiento[c] ??= v;
+    for (const [m, c] of Object.entries(N.categoriaPorMarca)) P.categoriaPorMarca[m] ??= c;
+    reemplazarDatos(copia(F), previos);
+  }
+  guardar("version", FABRICA.version);
+}
+
+/** Datos ya cargados, para conservar el costo de lo que no viene en la lista. */
+function productosPrevios() {
+  const m = new Map();
+  for (const p of [...FABRICA.datos.productos, ...S.datos.productos]) if (p.listaPorPack != null) m.set(p.ean, p);
+  return [...m.values()];
+}
 
 /** El producto con la categoría que dicen los parámetros (se puede cambiar por marca). */
 function productoEfectivo(p) {
@@ -256,7 +287,8 @@ function abrirEleccion(ean, lineaId = null) {
   if (!linea) {
     // Por defecto, la primera acción vigente si hay; si no, sin acción.
     const acc = IDX.accionesPorEan.get(p.ean) ?? [];
-    eleccion.accionId = acc[0]?.id ?? null;
+    const hoy = new Date().toLocaleDateString("sv-SE"); // aaaa-mm-dd, hora local
+    eleccion.accionId = (acc.find((a) => !a.hasta || a.hasta >= hoy) ?? acc[0])?.id ?? null;
   }
   renderEleccion();
   if (!dlg.open) dlg.showModal();
@@ -299,7 +331,7 @@ function renderEleccion() {
           <p class="meta">EAN ${esc(p.ean)}${(IDX.aliases.get(p.ean) ?? []).map((e) => ` · alias ${esc(e)}`).join("")}
             ${p.unidadesPorPack ? ` · ${p.unidadesPorPack} u. por bulto` : ""}
             ${pe.categoria ? ` · ${esc(pe.categoria)}` : ""}</p>
-          <p class="meta">${sinCosto ? '<em class="sin-costo">Sin costo en lista</em> — se puede cargar, pero no entra en el total.' : `Lista ${$(p.listaPorPack)} por bulto`}</p>
+          <p class="meta">${sinCosto ? '<em class="sin-costo">Sin costo en lista</em> — se puede cargar, pero no entra en el total.' : `Lista ${$(p.listaPorPack)} por bulto${p.costoEstimado ? ' <em class="estimado">costo estimado</em>' : ""}`}</p>
         </div>
         <button type="button" class="cerrar" data-cerrar aria-label="Cerrar">✕</button>
       </header>
@@ -324,7 +356,7 @@ function actualizarTotalEleccion() {
   const el = dlg.querySelector("#hoja-total");
   if (!el) return;
   const r = calcularLinea({ ...armarEntrada({ ean: eleccion.ean, accionId: eleccion.accionId, packs: eleccion.packs }), parametros: S.parametros });
-  el.innerHTML = r.ok ? `${num(eleccion.packs)} ${eleccion.packs === 1 ? "bulto" : "bultos"} · a pagar <strong>${$(r.aPagar)}</strong>` : `<em class="sin-costo">${esc(r.motivo)}: no entra en el total</em>`;
+  el.innerHTML = r.ok ? `${num(eleccion.packs)} ${eleccion.packs === 1 ? "bulto" : "bultos"} · a pagar <strong>${$(r.aPagar)}</strong>${r.notaCreditoNeta ? `<small>Nota de crédito neta: ${$2(r.notaCreditoNeta)}</small>` : ""}` : `<em class="sin-costo">${esc(r.motivo)}: no entra en el total</em>`;
 }
 
 dlg.addEventListener("change", (e) => {
@@ -416,7 +448,7 @@ function renderLinea(d) {
   return `<li class="linea ${res.ok ? "" : "sin-calcular"}" data-linea="${esc(l.id)}">
     <span class="l-cod">${p.codigo ?? "—"}</span>
     <span class="l-prod">
-      <span class="l-desc">${esc(p.descripcion ?? l.ean)}</span>
+      <span class="l-desc">${esc(p.descripcion ?? l.ean)}${p.costoEstimado ? ' <em class="estimado">costo estimado</em>' : ""}</span>
       <label class="l-accion"><span class="sr">Acción</span>
         <select data-campo="accion">
           <option value="" ${!l.accionId ? "selected" : ""}>Sin acción</option>
@@ -506,6 +538,7 @@ function renderResumen() {
       <div><dt>Extra ${pct(S.parametros.extraObjetivos)} objetivos</dt><dd>${llega ? `− ${$(t.extraObjetivos)}` : "No aplica"}</dd></div>
       <div><dt>Reconocido por la embotelladora</dt><dd>− ${$(t.reconoceEmbotelladora)}</dd></div>
       <div class="desglose-total"><dt>A pagar</dt><dd>${$(t.aPagar)}</dd></div>
+      ${t.notaCreditoNeta ? `<div class="desglose-nc"><dt>Nota de crédito neta (para controlar)</dt><dd>${$2(t.notaCreditoNeta)}</dd></div>` : ""}
     </dl>
     <label class="campo-cliente">Cliente <input type="text" data-r-campo="cliente" value="${esc(S.pedido.cliente ?? "")}" placeholder="Opcional: sale en el PDF" autocomplete="off"></label>
     <div class="resumen-acciones">
@@ -556,7 +589,7 @@ document.getElementById("resumen").addEventListener("change", (e) => {
 
 // --- Historial ---------------------------------------------------------------
 /** Foto del pedido con los precios y parámetros con los que se calculó: no se recalcula con otro mes. */
-function snapshotPedido(nota = "") {
+function snapshotPedido(nota = "", parametros = S.parametros) {
   return {
     id: S.pedido.id,
     nota,
@@ -566,15 +599,15 @@ function snapshotPedido(nota = "") {
     vigenciaLista: S.datos.vigenciaLista,
     creado: S.pedido.creado,
     guardado: new Date().toISOString(),
-    parametros: copia(S.parametros),
+    parametros: copia(parametros),
     lineas: S.pedido.lineas.map((l) => {
       const ent = armarEntrada(l);
       return { ...l, producto: copia(ent.producto), accion: ent.accion ? copia(ent.accion) : null };
     }),
   };
 }
-function archivarPedido(nota) {
-  S.historial.unshift(snapshotPedido(nota));
+function archivarPedido(nota, parametros) {
+  S.historial.unshift(snapshotPedido(nota, parametros));
   guardar("historial", S.historial);
 }
 function calcularSnapshot(h) {
@@ -763,7 +796,7 @@ function exportarPDF(snap) {
       <thead><tr><th>Código</th><th>Producto</th><th>Acción</th><th class="n">Bultos</th><th class="n">Dto. ${pct(P.descuentoLista ?? 0)}</th><th class="n">Dto. ${pct(P.extraObjetivos ?? 0)}</th><th class="n">Dto. acción</th><th class="n">Dto. total</th><th class="n">Precio final x bulto</th><th class="n">A pagar</th></tr></thead>
       <tbody>${r.detalle
         .map(
-          (d) => `<tr${d.resultado.ok ? "" : ' class="imp-sin"'}><td class="cod">${d.producto.codigo ?? "—"}</td><td>${esc(d.producto.descripcion ?? d.producto.ean)}</td><td class="acc">${esc(etiquetaAccion(d.accion))}</td><td class="n">${num(d.packs)}</td>
+          (d) => `<tr${d.resultado.ok ? "" : ' class="imp-sin"'}><td class="cod">${d.producto.codigo ?? "—"}</td><td>${esc(d.producto.descripcion ?? d.producto.ean)}${d.producto.costoEstimado ? " (costo estimado)" : ""}</td><td class="acc">${esc(etiquetaAccion(d.accion))}</td><td class="n">${num(d.packs)}</td>
           ${d.resultado.ok ? `${filaDto(desgloseDto(d.resultado, P))}<td class="n">${$(d.resultado.precioPack)}</td><td class="n fuerte">${$(d.resultado.aPagar)}</td>` : `<td colspan="6" class="n">${esc(d.resultado.motivo)}: no entra en el total</td>`}</tr>`
         )
         .join("")}</tbody>
@@ -820,7 +853,7 @@ function renderActualizacion() {
       <div class="archivos">
         <label class="archivo">Lista de precios <small>hoja ARCA, ej. LDP_REGIONALES_NOA_301126.xlsx</small>
           <input type="file" id="f-lista" accept=".xlsx,.xls,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"></label>
-        <label class="archivo">Acciones del mes <small>hoja Hoja1, ej. EAN_ACCIONES_NOA_11-2026.xlsx</small>
+        <label class="archivo">Acciones del mes <small>el de acciones o la calculadora de la embotelladora</small>
           <input type="file" id="f-acciones" accept=".xlsx,.xls,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"></label>
       </div>
       <button type="button" class="primario" data-u="leer">Leer archivos</button>
@@ -905,7 +938,7 @@ tabAct.addEventListener("click", async (e) => {
       b.disabled = true;
       b.textContent = "Leyendo…";
       const [archivoLista, archivoAcciones] = await Promise.all([fl.arrayBuffer(), fa.arrayBuffer()]);
-      const resultado = importarExcel(XLSX, { archivoLista, archivoAcciones, categoriaPorMarca: S.parametros.categoriaPorMarca });
+      const resultado = importarExcel(XLSX, { archivoLista, archivoAcciones, categoriaPorMarca: S.parametros.categoriaPorMarca, reconocimiento: S.parametros.reconocimiento, previos: productosPrevios() });
       S.importacion = { resultado, categorias: {}, archivos: [fl.name, fa.name] };
     } catch (err) {
       S.importacion = { error: `No pude leer los archivos: ${err.message}` };
@@ -933,8 +966,8 @@ tabAct.addEventListener("click", async (e) => {
   }
 });
 
-function reemplazarDatos(nuevos) {
-  if (S.pedido.lineas.length) archivarPedido(`En curso al cambiar a ${nombreMes(nuevos.mes)}`);
+function reemplazarDatos(nuevos, parametrosPedido) {
+  if (S.pedido.lineas.length) archivarPedido(`En curso al cambiar a ${nombreMes(nuevos.mes)}`, parametrosPedido);
   S.datos = nuevos;
   indexar();
   S.pedido = pedidoNuevo();

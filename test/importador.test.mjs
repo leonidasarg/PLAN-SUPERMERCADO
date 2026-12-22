@@ -1,35 +1,55 @@
 // Importar los dos Excel de fuentes/ reproduce los datos de datos/.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, existsSync } from "node:fs";
 import * as XLSX from "../node_modules/xlsx/xlsx.mjs";
 import { importarExcel } from "../src/importador.mjs";
 
-const leer = (p) => readFileSync(new URL(`../${p}`, import.meta.url));
+const url = (p) => new URL(`../${p}`, import.meta.url);
+const leer = (p) => readFileSync(url(p));
 const json = (p) => JSON.parse(leer(p));
-const { categoriaPorMarca } = json("datos/parametros.json");
-const r = importarExcel(XLSX, {
-  archivoLista: leer("fuentes/LDP_REGIONALES_NOA_301126.xlsx"),
-  archivoAcciones: leer("fuentes/EAN_ACCIONES_NOA_11-2026.xlsx"),
-  categoriaPorMarca,
-});
+const { categoriaPorMarca, reconocimiento } = json("datos/parametros.json");
+const productos = json("datos/productos.json");
+const archivoLista = leer("fuentes/LDP_REGIONALES_NOA_301126.xlsx");
+const archivoAcciones = leer("fuentes/calculadora_DICIEMBRE_delfin.xlsx");
+const importar = (x = {}) => importarExcel(XLSX, { archivoLista, archivoAcciones, categoriaPorMarca, reconocimiento, previos: productos, ...x });
+const r = importar();
+const aviso = (res, tipo) => res.avisos.find((a) => a.tipo === tipo);
 
-test("productos idénticos a datos/productos.json", () => assert.deepEqual(r.datos.productos, json("datos/productos.json")));
+test("productos idénticos a datos/productos.json", () => assert.deepEqual(r.datos.productos, productos));
 test("acciones idénticas a datos/acciones.json", () => assert.deepEqual(r.datos.acciones, json("datos/acciones.json")));
 test("mes y vigencia", () => {
-  assert.equal(r.datos.mes, "2026-11");
+  assert.equal(r.datos.mes, "2026-12");
   assert.equal(r.datos.vigenciaLista, "2026-11-30");
 });
 test("avisos antes de confirmar", () => {
-  const tipos = r.avisos.map((a) => a.tipo);
-  assert.ok(tipos.includes("sinPrecio"));
-  assert.equal(r.avisos.find((a) => a.tipo === "sinPrecio").items.length, 19);
-  assert.equal(r.avisos.find((a) => a.tipo === "eanRepetidos").items.length, 6);
-  assert.ok(tipos.includes("celdaCombinada"));
-  assert.ok(!tipos.includes("marcasNuevas"));
+  assert.equal(aviso(r, "sinPrecio"), undefined);
+  assert.equal(aviso(r, "costoEstimado").items.length, 17);
+  assert.equal(aviso(r, "eanRepetidos").items.length, 6);
+  assert.equal(aviso(r, "fechasCorregidas").items.length, 1);
+  assert.equal(aviso(r, "marcasNuevas"), undefined);
+});
+test("sin costos previos, lo que no está en la lista queda sin costo", () => {
+  assert.equal(aviso(importar({ previos: [] }), "sinPrecio").items.length, 17);
+});
+test("control contra la calculadora de la embotelladora", () => {
+  const ver = json("datos/verificacion-calculadora.json");
+  const n = (x) => ver.filter((v) => v.resultado === x).length;
+  assert.equal(r.control.controladas, ver.length);
+  assert.equal(r.control.coinciden, n("ok"));
+  assert.equal(r.control.divideMal.length, n("divide mal el pack"));
+  assert.equal(r.control.otroPorcentaje.length, n("% distinto"));
 });
 test("marca nueva sin categoría genera aviso", () => {
-  const { Rabieta, ...sinRabieta } = categoriaPorMarca;
-  const r2 = importarExcel(XLSX, { archivoLista: leer("fuentes/LDP_REGIONALES_NOA_301126.xlsx"), archivoAcciones: leer("fuentes/EAN_ACCIONES_NOA_11-2026.xlsx"), categoriaPorMarca: sinRabieta });
-  assert.deepEqual(r2.avisos.find((a) => a.tipo === "marcasNuevas").marcas, ["Rabieta"]);
+  const { Fanta, ...sinFanta } = categoriaPorMarca;
+  assert.deepEqual(aviso(importar({ categoriaPorMarca: sinFanta }), "marcasNuevas").marcas, ["Fanta"]);
+});
+const nov = "fuentes/EAN_ACCIONES_NOA_11-2026.xlsx";
+test("también lee el formato de noviembre (con sugerido y sin calculadora)", { skip: !existsSync(url(nov)) }, () => {
+  const x = importar({ archivoAcciones: leer(nov), previos: [] });
+  assert.equal(x.datos.mes, "2026-11");
+  assert.equal(x.datos.acciones.length, 230);
+  assert.ok(x.datos.acciones.every((a) => a.sugerido > 0 && a.descuento > 0 && a.desde && a.dinamica));
+  assert.equal(aviso(x, "sinPrecio").items.length, 19);
+  assert.equal(x.control.controladas, 0);
 });

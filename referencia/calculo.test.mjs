@@ -24,3 +24,15 @@ test("pedido completo", () => {
   for (const [k, v] of Object.entries(pedido.totales)) cerca(r.totales[k], v, k);
   assert.equal(r.sinCalcular.length, pedido.sinCalcular);
 });
+
+test("1 pack da la misma nota de crédito que sus unidades en la calculadora de la embotelladora", () => {
+  let iguales = 0;
+  for (const v of leer("verificacion-calculadora.json").filter((v) => v.resultado === "ok")) {
+    const accion = acciones.get(v.accionId);
+    const r = calcularLinea({ producto: productos.get(accion.ean), accion, packs: 1, parametros: base });
+    // Tolerancia de 6%: el costo neto de algunos productos difiere un poco entre los dos archivos
+    assert.ok(Math.abs(r.notaCreditoNeta / v.ncCalculadora - 1) < 0.06, v.accionId);
+    iguales++;
+  }
+  assert.equal(iguales, 198);
+});
